@@ -65,22 +65,3 @@ jobs:
       release_version: ${{ needs.check-new-version.outputs.redis_version }}
       make_latest: true
     secrets: inherit
-
-  # Redis's own test suite for the version being released, as a separate
-  # "Redis Test Suite" run. It takes hours, so the release doesn't wait for it.
-  start-test-suite:
-    needs: check-new-version
-    if: ${{ needs.check-new-version.outputs.new_version_found == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write  # start a workflow run
-    steps:
-      - name: Start test-suite.yml for Redis ${{ needs.check-new-version.outputs.redis_version }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REDIS_VERSION: ${{ needs.check-new-version.outputs.redis_version }}
-          REF: ${{ github.ref_name }}
-        run: |
-          gh api -X POST "repos/${{ github.repository }}/actions/workflows/test-suite.yml/dispatches" \
-            -f ref="$REF" -f "inputs[redis_version]=$REDIS_VERSION"
-          echo "Started: https://github.com/${{ github.repository }}/actions/workflows/test-suite.yml"

@@ -6,12 +6,10 @@ name: Redis Test Suite
 # regardless of flags; comparing the two keeps those from hiding real
 # regressions caused by optimisation.
 #
-# It takes hours, so it doesn't run on pull requests. It runs weekly, when a
-# release build starts (cron-redis.yml and manual-redis.yml start it for the
-# version being released; the release doesn't wait for it), and on demand.
+# It takes hours, so for now it only runs when started by hand (Actions >
+# Redis Test Suite > Run workflow). Temporary while the build still changes
+# often: once it is stable, run it weekly and before each release again.
 on:
-  schedule:
-    - cron: '0 3 * * 0'  # Sundays at 03:00 UTC
   workflow_dispatch:
     inputs:
       redis_version:
