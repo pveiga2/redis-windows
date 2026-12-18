@@ -72,7 +72,8 @@ jobs:
       - name: Publish RedisService.exe
         run: |
           dotnet --version
-          dotnet publish -c Release -r win-x64 --sc -o publish
+          # RedisVersion: the version shown in Properties > Details.
+          dotnet publish -c Release -r win-x64 --sc -o publish -p:RedisVersion=$env:RELEASE_VERSION
 
       - name: Upload source and RedisService.exe
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -124,6 +125,9 @@ jobs:
             Write-Output "MSYS2 verification failed. Expected: ${{ env.RELEASE_VERSION }}, Got: $REDIS_MSYS2_VERSION_INFO"
             exit 1
           }
+
+      - name: Check Windows version details
+        run: ./scripts/check-version-info.ps1 -Dist ".\${{ env.REDIS_DIST }}-msys2-with-Service" -Version $env:RELEASE_VERSION
 
       - name: Test Redis with MSYS2
         timeout-minutes: 5

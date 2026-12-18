@@ -12,9 +12,18 @@
 		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
 		<OutputType>exe</OutputType>
 		<PublishDir>.\publish</PublishDir>
-		<Version>2.0.0</Version>
-		<AssemblyVersion>2.0.0.0</AssemblyVersion>
-		<FileVersion>2.0.0.0</FileVersion>
+		<!-- Windows version details (Properties > Details), the same as the Redis exes:
+		     the build passes the Redis version it packages, -p:RedisVersion=8.12.2. -->
+		<RedisVersion Condition="'$(RedisVersion)' == ''">0.0.0</RedisVersion>
+		<Version>$(RedisVersion)</Version>
+		<AssemblyVersion>$(RedisVersion).0</AssemblyVersion>
+		<FileVersion>$(RedisVersion).0</FileVersion>
+		<InformationalVersion>$(RedisVersion)</InformationalVersion>
+		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+		<AssemblyTitle>Redis Windows service</AssemblyTitle>
+		<Product>Redis $(RedisVersion) for Windows (redis-windows fork build)</Product>
+		<Copyright>Copyright (c) redis-windows contributors. Licensed under the Apache License 2.0.</Copyright>
+		<GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
 		<!-- Same build on every machine: exact package versions from packages.lock.json
 		     (the SDK itself is pinned in global.json), and no local paths in the exe. -->
 		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>

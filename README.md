@@ -33,6 +33,8 @@ The zips are self-contained: nothing needs to be installed first. No Visual C++ 
 
 Checked from the import tables of the 8.12.2 release files.
 
+**Version details.** Right-click an exe, Properties > Details shows its description, the Redis version as file and product version, the product name "Redis &lt;version&gt; for Windows (redis-windows fork build)" and the copyright line. The Redis programs are marked English (United States); `RedisService.exe`, like every .NET app, shows Language Neutral. `redis-sentinel.exe`, `redis-check-aof.exe` and `redis-check-rdb.exe` are copies of `redis-server.exe` (Redis picks the mode from the file name), so they show its details. The DLLs are MSYS2's and OpenSSL's own files and keep their own details. These builds are not official Redis Ltd releases.
+
 ## Usage
 
 ### Option 1: RedisService.exe (Recommended)
