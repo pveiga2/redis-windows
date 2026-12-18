@@ -115,10 +115,14 @@ jobs:
           sed -i 's/all: \(.*\) module_tests$/all: \1/' Makefile
           cd ..
 
+          # OPTIMIZATION=-O2 (not CFLAGS) so Redis doesn't add -flto: with LTO
+          # on MSYS2, identical string literals aren't merged across LTO
+          # partitions, so `init == SDS_NOINIT` in sds.c fails and DUMP of a
+          # large bitmap memcpys from the SDS_NOINIT literal and crashes.
           # Build Redis core only. The official release tarball bundles the
           # Redis 8 modules (RedisJSON, RediSearch, ...), which don't build on
           # MSYS2; "core" skips them (GitHub's source archive never had them).
-          make BUILD_TLS=yes CFLAGS="-Wno-char-subscripts -O2" -j$(nproc) build core
+          make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts" -j$(nproc) build core
 
           # Create basic package (without service)
           cd $workspace

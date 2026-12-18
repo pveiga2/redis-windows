@@ -34,7 +34,7 @@ jobs:
         with:
           cache: false
           update: true
-          install: gcc make pkg-config libopenssl openssl-devel tcl curl
+          install: gcc make pkg-config libopenssl openssl-devel tcl curl procps-ng
 
       - name: Download and verify Redis source
         run: |
@@ -54,7 +54,7 @@ jobs:
           sed -i 's/__GNU_VISIBLE/1/' /usr/include/dlfcn.h
           cd redis-src
           sed -i 's/all: \(.*\) module_tests$/all: \1/' src/Makefile
-          make BUILD_TLS=yes CFLAGS="-Wno-char-subscripts -${{ matrix.opt }}" -j$(nproc) build core
+          make BUILD_TLS=yes OPTIMIZATION=-${{ matrix.opt }} CFLAGS="-Wno-char-subscripts" -j$(nproc) build core
 
       - name: Run test suite
         run: |
