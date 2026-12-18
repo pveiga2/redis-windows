@@ -93,16 +93,21 @@ public class RedisProcessManager : IDisposable
             _redisProcess.BeginOutputReadLine();
             _redisProcess.BeginErrorReadLine();
 
+            // Keep a local reference: if Redis exits immediately, the Exited
+            // handler clears _redisProcess while we are still waiting here.
+            var process = _redisProcess;
+            var pid = process.Id;
+
             // 等待一小段时间确认进程已启动
             await Task.Delay(100, cancellationToken);
 
-            if (_redisProcess.HasExited)
+            if (_redisProcess == null || process.HasExited)
             {
-                _logger?.LogError("Redis 进程立即退出，退出码: {ExitCode}", _redisProcess.ExitCode);
+                _logger?.LogError("Redis exited immediately after start (see the [Redis] log lines above for its error)");
                 return false;
             }
 
-            _logger?.LogInformation("Redis 进程已启动，PID: {ProcessId}", _redisProcess.Id);
+            _logger?.LogInformation("Redis 进程已启动，PID: {ProcessId}", pid);
             return true;
         }
         finally
@@ -274,6 +279,13 @@ public class RedisProcessManager : IDisposable
     private void OnProcessExited(object? sender, EventArgs e)
     {
         var process = sender as Process;
+        try
+        {
+            // Let the async stdout/stderr readers drain, so Redis's last
+            // messages (e.g. a startup error) reach the log before cleanup.
+            process?.WaitForExit();
+        }
+        catch { }
         var exitCode = process?.ExitCode ?? -1;
         if (_stopping)
             _logger?.LogInformation("Redis 进程已退出，退出码: {ExitCode}", exitCode);

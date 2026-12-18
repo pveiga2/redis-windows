@@ -62,6 +62,20 @@ try {
     Write-Output 'Shutdown persistence test passed'
 }
 catch {
+    # The service host only logs warnings and errors to the event log, and
+    # Redis writes its own errors to stdout, so re-run redis-server directly
+    # with both path styles to show why it would not start.
+    $drive = $conf.Substring(0, 1).ToLower()
+    $rest = $conf.Substring(2).Replace('\\', '/')
+    foreach ($confPath in @("/$drive$rest", "/cygdrive/$drive$rest")) {
+        Write-Output "--- redis-server $confPath ---"
+        $p = Start-Process -FilePath (Join-Path $Dist 'redis-server.exe') -ArgumentList "`"$confPath`" --port $port" `
+            -WorkingDirectory $Dist -NoNewWindow -PassThru `
+            -RedirectStandardOutput "$work\diag-out.txt" -RedirectStandardError "$work\diag-err.txt"
+        if (-not $p.WaitForExit(3000)) { $p.Kill(); Write-Output '(still running after 3 s: this path works)' }
+        Get-Content "$work\diag-out.txt", "$work\diag-err.txt" -ErrorAction SilentlyContinue | Select-Object -Last 15
+    }
+
     Write-Output '--- Recent Application event log entries ---'
     Get-WinEvent -LogName Application -MaxEvents 40 -ErrorAction SilentlyContinue |
         Where-Object { $_.TimeCreated -gt (Get-Date).AddMinutes(-10) } |
