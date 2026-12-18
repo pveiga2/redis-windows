@@ -84,4 +84,6 @@ if [ -n "$publish" ]; then
   zip -q -r "$dist-msys2-with-Service.zip" "$dist-msys2-with-Service"
 fi
 
-"./$dist-msys2/redis-server.exe" --version
+# The packaged exe can't run in here: it would load the package's own copy of
+# msys-2.0.dll next to this shell's. The workflow checks it from PowerShell.
+"redis-$version/src/redis-server" --version
