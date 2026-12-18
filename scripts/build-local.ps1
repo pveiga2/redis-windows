@@ -19,7 +19,17 @@
       every exe and dll section by section (scripts/compare-builds.py).
 
   Everything is kept under -Workspace (default: the folder that holds this
-  checkout): toolchain\, _cache\, _downloads\, work\build-<version>\.
+  checkout). Output, in <workspace>\work\build-<version>\:
+    Redis-<version>-Windows-x64-msys2-with-Service\   the exes, DLLs, redis.conf
+                                                      and RedisService.exe
+    Redis-<version>-Windows-x64-msys2\                the same without RedisService.exe
+    Redis-<version>-Windows-x64-msys2*.zip            both, zipped like the release zips
+    SHA256SUMS, sections.txt, toolchain-report.txt    hashes, per-section hashes,
+                                                      package versions used
+    guide\out\config\                                 configuration guide (-Guide)
+    redis-<version>\                                  the build tree (not needed)
+  Also: <workspace>\toolchain\ (pinned MSYS2 and Python), <workspace>\_cache\
+  and <workspace>\_downloads\.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12.2 -CompareRelease
@@ -117,13 +127,21 @@ try {
     $report += & (Join-Path $msysRoot 'usr\bin\pacman.exe') -Q
     [IO.File]::WriteAllLines((Join-Path $work 'toolchain-report.txt'), $report)
 } finally { Pop-Location }
-Write-Host "Packages and SHA256SUMS in $work"
-
-$python = $null
 if ($Guide -and $NoService) { throw '-Guide needs the with-Service package; drop -NoService' }
-if ($Guide -or $CompareRelease) {
-    $python = & (Join-Path $PSScriptRoot 'python-env.ps1') -Dir (Join-Path $Workspace 'toolchain\python') -Cache $cache
-}
+$python = & (Join-Path $PSScriptRoot 'python-env.ps1') -Dir (Join-Path $Workspace 'toolchain\python') -Cache $cache
+
+# Per-section hashes, the same listing the release workflow prints, so builds
+# on two machines can be compared without copying the files.
+$package = if ($NoService) { "$dist-msys2" } else { "$dist-msys2-with-Service" }
+$ErrorActionPreference = 'Continue'
+$sections = & $python -I (Join-Path $PSScriptRoot 'compare-builds.py') --list (Join-Path $work $package)
+$ErrorActionPreference = 'Stop'
+if ($LASTEXITCODE -ne 0) { throw 'compare-builds.py --list failed' }
+[IO.File]::WriteAllLines((Join-Path $work 'sections.txt'), [string[]]$sections)
+
+Write-Host ''
+Write-Host "Executables: $(Join-Path $work $package)"
+Write-Host "Zips, SHA256SUMS, sections.txt, toolchain-report.txt: $work"
 
 # 5. Configuration guide.
 if ($Guide) {
@@ -146,7 +164,6 @@ if ($Guide) {
 if ($CompareRelease) {
     $releaseDir = Join-Path $downloads "release-$Version"
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-    $package = if ($NoService) { "$dist-msys2" } else { "$dist-msys2-with-Service" }
     $zip = Join-Path $releaseDir "$package.zip"
     if (-not (Test-Path -LiteralPath $zip)) {
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$Version/$package.zip" -OutFile $zip

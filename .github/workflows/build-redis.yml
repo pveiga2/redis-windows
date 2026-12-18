@@ -191,6 +191,13 @@ jobs:
           [IO.File]::WriteAllText("$pwd\SHA256SUMS", ($sums -join "`n") + "`n")
           Get-Content SHA256SUMS
 
+      # Same listing as sections.txt of a local build (scripts/build-local.ps1):
+      # compare the two to check a local build matches this one.
+      - name: Per-section hashes
+        run: |
+          & $env:PINNED_PYTHON -I scripts/compare-builds.py --list ".\${{ env.REDIS_DIST }}-msys2-with-Service" | Tee-Object -FilePath sections.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload MSYS2 builds
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -200,6 +207,7 @@ jobs:
             ${{ env.REDIS_DIST }}-msys2-with-Service.zip
             hashes-msys2.txt
             SHA256SUMS
+            sections.txt
 
   # GitHub build provenance for every file in SHA256SUMS (both zips and every
   # exe and dll in them): proves each was built by this repository's workflow

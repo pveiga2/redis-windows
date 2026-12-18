@@ -1,6 +1,8 @@
 """Compare the exe and dll files of two Redis for Windows builds, section by section.
 
 Usage: python compare-builds.py <build A> <build B>
+       python compare-builds.py --list <build>   (SHA-256 of every section, to
+                                                  compare builds on different machines)
 Each build is a package folder (Redis-<v>-Windows-x64-msys2[-with-Service])
 or its zip file.
 
@@ -121,7 +123,22 @@ def compare(name, a, b):
     return ("differs" if code_differs else "same code, other sections differ"), lines
 
 
+def list_sections(path):
+    for name, data in sorted(load(path).items()):
+        print("%s  %s" % (hashlib.sha256(data).hexdigest(), name))
+        try:
+            info = pe(data)
+        except (ValueError, struct.error):
+            continue
+        print("    header (no timestamp/checksum)  %s" % hashlib.sha256(info["headers"]).hexdigest())
+        for sec, blob in info["sections"].items():
+            print("    %-30s  %s  %d bytes" % (sec, hashlib.sha256(blob).hexdigest(), len(blob)))
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--list":
+        list_sections(sys.argv[2])
+        return
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     a, b = load(sys.argv[1]), load(sys.argv[2])

@@ -221,9 +221,35 @@ Or use `RedisService.exe` which handles path conversion automatically.
 
 ## Technical Details
 
-- Build toolchain: MSYS2
+- Build toolchain: MSYS2, every package pinned in `toolchain/toolchain.lock`
 - Service wrapper: .NET 10.0
 - Path handling: RedisService auto-converts Windows ↔ Cygwin paths
+
+## Building Locally
+
+Local builds use exactly the toolchain of the release build: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in [`toolchain/toolchain.lock`](toolchain/toolchain.lock), the .NET SDK in `global.json` and NuGet packages in `packages.lock.json`. CI and local builds run the same scripts and refuse to build if the installed packages don't match the lock exactly.
+
+```powershell
+# From the checkout; everything goes under its parent folder (-Workspace to change it)
+powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12.2
+# -CompareRelease  compare with the published release, section by section
+# -Guide           also make the configuration guide
+# -NoService       skip RedisService.exe (when the .NET SDK from global.json isn't installed)
+```
+
+Needs only Windows PowerShell and, for `RedisService.exe`, the .NET SDK version in `global.json`. Where things end up (`<workspace>` is the checkout's parent folder):
+
+| Path | What |
+|------|------|
+| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2-with-Service\` | The executables, DLLs, `redis.conf` and `RedisService.exe`, as in the release zip |
+| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2\` | The same without `RedisService.exe` |
+| `<workspace>\work\build-<version>\*.zip` | Both folders zipped, laid out like the release zips |
+| `<workspace>\work\build-<version>\SHA256SUMS`, `sections.txt`, `toolchain-report.txt` | Hashes, per-section hashes, and every package version used |
+| `<workspace>\work\build-<version>\guide\out\config\` | Configuration guide (with `-Guide`) |
+| `<workspace>\toolchain\` | The pinned MSYS2 (one folder per lock) and Python |
+| `<workspace>\_cache\`, `<workspace>\_downloads\` | Downloaded packages, source tarballs and release zips |
+
+Builds of the same commit are meant to have identical code on any machine: the build ID comes from the source date instead of the host name and time, and the build folder is not recorded. `scripts/compare-builds.py` compares two builds section by section.
 
 ## Verifying a Release
 

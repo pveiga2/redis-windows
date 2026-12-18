@@ -52,7 +52,10 @@ cd ..
 # FD_SETSIZE=4096: Redis uses select() here, and MSYS2's default FD_SETSIZE of
 # 1024 is below maxclients (3168); a client fd past it overwrote memory and
 # crashed the server at ~1,140 connections.
-make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096" -j"$(nproc)" build core
+# -ffile-prefix-map: the debug information records the build folder; writing
+# it as "." makes the exes the same wherever they are built (CI: D:\a\...,
+# a PC: E:\redis_build\work\...). It changes no code.
+make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096 -ffile-prefix-map=$PWD=." -j"$(nproc)" build core
 cd ..
 
 # Basic package (without service)
