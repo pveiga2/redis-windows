@@ -55,6 +55,7 @@ jobs:
           $actual = (Get-FileHash $tarball -Algorithm SHA256).Hash.ToLower()
           if ($actual -ne $expected) { throw "SHA-256 mismatch for ${tarball}: expected $expected, got $actual" }
           Write-Output "Verified $tarball SHA-256 $actual"
+          $actual | Out-File -FilePath source_sha256.txt -NoNewline -Encoding ascii
 
           $releaseInfo = ConvertFrom-Json(Invoke-WebRequest -Headers @{'Authorization' = 'Bearer ${{ secrets.GITHUB_TOKEN }}'} -Uri "https://api.github.com/repos/redis/redis/releases/tags/$version").Content
           $releaseInfo.body -Replace '\#1', 'https://github.com/redis/redis/pull/1' | Set-Content .\redis_latest_body.txt
@@ -75,6 +76,7 @@ jobs:
           path: |
             redis-${{ env.RELEASE_VERSION }}.tar.gz
             redis_latest_body.txt
+            source_sha256.txt
             publish
 
   build-msys2:
@@ -185,12 +187,26 @@ jobs:
         timeout-minutes: 10
         run: ./.github/scripts/test-service-winsw-parity.ps1 -Dist ".\${{ env.REDIS_DIST }}-msys2-with-Service"
 
+      - name: Test background saves under the service (BGSAVE, save rules)
+        timeout-minutes: 15
+        run: ./.github/scripts/test-service-bgsave.ps1 -Dist ".\${{ env.REDIS_DIST }}-msys2-with-Service"
+
       - name: Calculate hash values for MSYS2 builds
         run: |
-          'MSYS2 Builds Hashes' | Out-File hashes-msys2.txt
-          '====================' | Out-File -Append hashes-msys2.txt
-          Get-FileHash .\${{ env.REDIS_DIST }}-msys2.zip | Format-List | Out-File -Append hashes-msys2.txt
-          Get-FileHash .\${{ env.REDIS_DIST }}-msys2-with-Service.zip | Format-List | Out-File -Append hashes-msys2.txt
+          # SHA-256 of both zips and of every exe and dll inside them (the
+          # with-Service folder holds all of them; the plain zip has the same
+          # files minus RedisService.exe).
+          function Get-Sha256([string]$path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLower() }
+          $lines = @('| File | SHA-256 |', '|------|---------|')
+          foreach ($zip in "${{ env.REDIS_DIST }}-msys2.zip", "${{ env.REDIS_DIST }}-msys2-with-Service.zip") {
+            $lines += "| $zip | ``$(Get-Sha256 $zip)`` |"
+          }
+          Get-ChildItem ".\${{ env.REDIS_DIST }}-msys2-with-Service" -File |
+            Where-Object { $_.Extension -in '.exe', '.dll' } |
+            Sort-Object Name |
+            ForEach-Object { $lines += "| $($_.Name) | ``$(Get-Sha256 $_.FullName)`` |" }
+          $lines | Out-File hashes-msys2.txt -Encoding utf8
+          Get-Content hashes-msys2.txt
 
       - name: Upload MSYS2 builds
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -219,14 +235,24 @@ jobs:
 
       - name: Prepare release
         run: |
-          # Combine all hash files
-          Get-Content -Path redis-source/redis_latest_body.txt | Out-File -FilePath release_body.txt
-          "`nHashes" | Out-File -Append -FilePath release_body.txt
-          "=========" | Out-File -Append -FilePath release_body.txt
+          $sourceSha = Get-Content -Path redis-source/source_sha256.txt -Raw
+          @(
+            "Redis ${{ env.RELEASE_VERSION }} for Windows x64, built with MSYS2 from the official release tarball."
+            ''
+            "- Source: ``redis-${{ env.RELEASE_VERSION }}.tar.gz`` from download.redis.io, SHA-256 ``$sourceSha``, checked against redis/redis-hashes before building."
+            '- Compiler flags: -O2 without LTO, TLS enabled. Redis core only (no bundled modules).'
+            '- Built and tested on a GitHub-hosted Windows runner, with every action pinned to a commit and no build caches.'
+            '- `RedisService.exe` (with-Service zip) runs Redis as a Windows service under a low-privilege account, saves on stop, restarts Redis after a crash.'
+            '- CI tests before publishing: SET/GET, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service.'
+            ''
+            '## SHA-256 hashes'
+            ''
+          ) | Out-File -FilePath release_body.txt
           Get-Content -Path redis-msys2-builds/hashes-msys2.txt | Out-File -Append -FilePath release_body.txt
-
-          # Add workflow information
-          "From workflow: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" | Out-File -Append -FilePath release_body.txt
+          "`nBuilt by workflow run https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" | Out-File -Append -FilePath release_body.txt
+          "`n## Upstream Redis release notes`n" | Out-File -Append -FilePath release_body.txt
+          Get-Content -Path redis-source/redis_latest_body.txt | Out-File -Append -FilePath release_body.txt
+          Get-Content release_body.txt
 
       - name: Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
