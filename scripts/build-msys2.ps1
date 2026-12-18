@@ -33,13 +33,16 @@ $env:MSYS2_PATH_TYPE = 'minimal'   # MSYS2 tools plus Windows system folders onl
 $env:CHERE_INVOKING = '1'
 
 $Root = [IO.Path]::GetFullPath($Root)
-$script = Join-Path $PSScriptRoot 'build-msys2.sh'
-$arguments = @($script, $Version, [IO.Path]::GetFullPath($Tarball), [IO.Path]::GetFullPath($WorkDir))
-if ($PublishDir) { $arguments += [IO.Path]::GetFullPath($PublishDir) }
+# Forward slashes: MSYS2 programs take D:/x/y paths as they are. No command
+# string with quotes in it, which Windows PowerShell 5.1 and 7 pass differently.
+function ConvertTo-MsysArg([string]$path) { [IO.Path]::GetFullPath($path).Replace('\', '/') }
+$arguments = @((ConvertTo-MsysArg (Join-Path $PSScriptRoot 'build-msys2.sh')), $Version,
+    (ConvertTo-MsysArg $Tarball), (ConvertTo-MsysArg $WorkDir))
+if ($PublishDir) { $arguments += ConvertTo-MsysArg $PublishDir }
 
 # Only the exit code decides (Windows PowerShell 5.1 would treat compiler
 # warnings on stderr as errors when output is captured).
 $ErrorActionPreference = 'Continue'
-& (Join-Path $Root 'usr\bin\bash.exe') -lc 'exec bash -euo pipefail "$(cygpath -u "$0")" "$@"' @arguments 2>&1 | ForEach-Object { "$_" }
+& (Join-Path $Root 'usr\bin\bash.exe') -l -eo pipefail @arguments 2>&1 | ForEach-Object { "$_" }
 $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) { throw "build-msys2.sh failed ($LASTEXITCODE)" }

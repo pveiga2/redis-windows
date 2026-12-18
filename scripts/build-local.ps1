@@ -87,6 +87,7 @@ $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $Workspace '_cache\nuget-plugins'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = '0'   # else the first run adds a tools folder to the user's PATH
 $publish = ''
 if (-not $NoService) {
     $publish = Join-Path $work 'publish'
