@@ -62,13 +62,16 @@ jobs:
           $releaseInfo = ConvertFrom-Json(Invoke-WebRequest -Headers @{'Authorization' = 'Bearer ${{ secrets.GITHUB_TOKEN }}'} -Uri "https://api.github.com/repos/redis/redis/releases/tags/$version").Content
           $releaseInfo.body -Replace '\#1', 'https://github.com/redis/redis/pull/1' | Set-Content .\redis_latest_body.txt
 
-      - name: Setup .NET 10.0
+      # Exact SDK from global.json (rollForward disabled) and exact NuGet
+      # packages from packages.lock.json (locked-mode restore), as on a local PC.
+      - name: Setup .NET SDK from global.json
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
 
       - name: Publish RedisService.exe
         run: |
+          dotnet --version
           dotnet publish -c Release -r win-x64 --sc -o publish
 
       - name: Upload source and RedisService.exe
@@ -100,67 +103,18 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=${{ needs.prepare.outputs.release_version }}"
           Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=${{ needs.prepare.outputs.redis_dist }}"
 
-      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
-        with:
-          # No cache: every build installs a fresh toolchain from MSYS2.
-          cache: false
-          update: true
-          install: gcc make pkg-config libopenssl openssl-devel zip
-
-      - name: Build Redis with MSYS2
+      # The MSYS2 installer and every package come from toolchain/toolchain.lock,
+      # checked by SHA-256, and the result must match the lock exactly. Local
+      # builds (scripts/build-local.ps1) run the same two scripts.
+      - name: Build Redis in the pinned MSYS2 environment
         run: |
-          workspace=$(pwd)
+          ./scripts/build-msys2.ps1 -Root "$env:RUNNER_TEMP\msys64" -Cache "$env:RUNNER_TEMP\toolchain-cache" `
+            -Version $env:RELEASE_VERSION -Tarball "redis-$env:RELEASE_VERSION.tar.gz" -WorkDir . -PublishDir publish
 
-          # Prepare source code
-          sed -i 's/__GNU_VISIBLE/1/' /usr/include/dlfcn.h
-          tar -xzf redis-${{ env.RELEASE_VERSION }}.tar.gz
-          cd redis-${{ env.RELEASE_VERSION }}/src && ./mkreleasehdr.sh
-          sed -i 's/\"\;/\"/' asciilogo.h
-          echo '" Redis for Windows Project Home \n"' >> asciilogo.h
-          echo '" https://github.com/redis-windows/redis-windows  \n\n";' >> asciilogo.h
-          sed -i 's/all: \(.*\) module_tests$/all: \1/' Makefile
-          cd ..
-
-          # OPTIMIZATION=-O2 (not CFLAGS) so Redis doesn't add -flto: with LTO
-          # on MSYS2, identical string literals aren't merged across LTO
-          # partitions, so `init == SDS_NOINIT` in sds.c fails and DUMP of a
-          # large bitmap memcpys from the SDS_NOINIT literal and crashes.
-          # Build Redis core only. The official release tarball bundles the
-          # Redis 8 modules (RedisJSON, RediSearch, ...), which don't build on
-          # MSYS2; "core" skips them (GitHub's source archive never had them).
-          # FD_SETSIZE=4096: Redis uses select() here, and MSYS2's default
-          # FD_SETSIZE of 1024 is below maxclients (3168); a client fd past it
-          # overwrote memory and crashed the server at ~1,140 connections.
-          make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096" -j$(nproc) build core
-
-          # Create basic package (without service)
-          cd $workspace
-          mkdir -p ${{ env.REDIS_DIST }}-msys2
-          find redis-${{ env.RELEASE_VERSION }} -mindepth 1 -maxdepth 2 -type f -regex '.*\(\.exe\|\.conf\)' -exec cp -f "{}" "${{ env.REDIS_DIST }}-msys2" \;
-          cp README.md README.zh_CN.md start.bat /usr/bin/msys-2.0.dll /usr/bin/msys-gcc_s-seh-1.dll /usr/bin/msys-stdc++-6.dll ${{ env.REDIS_DIST }}-msys2
-          for library in crypto ssl; do
-            mapfile -t dlls < <(pacman -Ql libopenssl | awk -v prefix="/usr/bin/msys-$library-" 'index($2, prefix) == 1 && $2 ~ /[.]dll$/ {print $2}')
-            if (( ${#dlls[@]} != 1 )); then
-              echo "Expected one installed OpenSSL $library DLL, found ${#dlls[@]}" >&2
-              exit 1
-            fi
-            cp "${dlls[0]}" ${{ env.REDIS_DIST }}-msys2
-          done
-          sed -i 's/pidfile \/var\/run/pidfile ./' ${{ env.REDIS_DIST }}-msys2/redis.conf
-          # The release tarball's redis.conf loads the bundled modules, which
-          # we don't build; comment those lines out so Redis can start.
-          sed -i 's/^loadmodule /# loadmodule /' ${{ env.REDIS_DIST }}-msys2/redis.conf
-          if grep -q '^loadmodule ' ${{ env.REDIS_DIST }}-msys2/redis.conf; then
-            echo "redis.conf still loads modules" >&2
-            exit 1
-          fi
-          zip -q -r ${{ env.REDIS_DIST }}-msys2.zip ${{ env.REDIS_DIST }}-msys2
-
-          # Create service package (with RedisService.exe)
-          cp -r ${{ env.REDIS_DIST }}-msys2 ${{ env.REDIS_DIST }}-msys2-with-Service
-          cp publish/* ${{ env.REDIS_DIST }}-msys2-with-Service/
-          zip -q -r ${{ env.REDIS_DIST }}-msys2-with-Service.zip ${{ env.REDIS_DIST }}-msys2-with-Service
-        shell: msys2 {0}
+      - name: Set up the pinned Python
+        run: |
+          $python = ./scripts/python-env.ps1 -Dir "$env:RUNNER_TEMP\python" -Cache "$env:RUNNER_TEMP\toolchain-cache"
+          Add-Content -Path $env:GITHUB_ENV -Value "PINNED_PYTHON=$python"
 
       - name: Verify MSYS2 version
         run: |
@@ -188,7 +142,9 @@ jobs:
 
       - name: Test many concurrent clients
         timeout-minutes: 10
-        run: python -I .github/scripts/test-many-clients.py ".\${{ env.REDIS_DIST }}-msys2-with-Service" 2000
+        run: |
+          & $env:PINNED_PYTHON -I .github/scripts/test-many-clients.py ".\${{ env.REDIS_DIST }}-msys2-with-Service" 2000
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Test Windows service (account, shutdown save, crash restart)
         timeout-minutes: 10
@@ -235,6 +191,13 @@ jobs:
           [IO.File]::WriteAllText("$pwd\SHA256SUMS", ($sums -join "`n") + "`n")
           Get-Content SHA256SUMS
 
+      # Same listing as sections.txt of a local build (scripts/build-local.ps1):
+      # compare the two to check a local build matches this one.
+      - name: Per-section hashes
+        run: |
+          & $env:PINNED_PYTHON -I scripts/compare-builds.py --list ".\${{ env.REDIS_DIST }}-msys2-with-Service" | Tee-Object -FilePath sections.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Upload MSYS2 builds
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -244,6 +207,7 @@ jobs:
             ${{ env.REDIS_DIST }}-msys2-with-Service.zip
             hashes-msys2.txt
             SHA256SUMS
+            sections.txt
 
   # GitHub build provenance for every file in SHA256SUMS (both zips and every
   # exe and dll in them): proves each was built by this repository's workflow
@@ -284,16 +248,12 @@ jobs:
         with:
           name: redis-source
 
+      # In the container image pinned in toolchain/toolchain.lock (linux-image),
+      # so the reference build doesn't change with the runner image.
       - name: Build Redis on Linux and test every option
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
-        run: |
-          tar -xzf "redis-$RELEASE_VERSION.tar.gz"
-          make -C "redis-$RELEASE_VERSION/src" BUILD_TLS=yes OPTIMIZATION=-O2 -j"$(nproc)" > build.log 2>&1 || { tail -50 build.log; exit 1; }
-          mkdir guide
-          cp "redis-$RELEASE_VERSION/redis.conf" guide/redis.conf.upstream
-          python3 -I tools/config-guide/configguide.py extract --source "redis-$RELEASE_VERSION" --out guide/options.json
-          python3 -I tools/config-guide/configguide.py verify --options guide/options.json --bin "redis-$RELEASE_VERSION/src" --platform linux --out guide/results-linux.json
+        run: bash scripts/config-guide-linux.sh "$RELEASE_VERSION" "redis-$RELEASE_VERSION.tar.gz" guide
 
       - name: Upload Linux results
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -319,20 +279,22 @@ jobs:
           name: config-guide-linux
           path: guide
 
-      - name: Test every option on Windows
+      # Pinned Python and the pinned MSYS2 environment's openssl (for the TLS
+      # test certificates): the same tools a local run uses.
+      - name: Set up the pinned tools
+        run: |
+          ./scripts/msys2-env.ps1 -Root "$env:RUNNER_TEMP\msys64" -Cache "$env:RUNNER_TEMP\toolchain-cache"
+          $python = ./scripts/python-env.ps1 -Dir "$env:RUNNER_TEMP\python" -Cache "$env:RUNNER_TEMP\toolchain-cache"
+          Add-Content -Path $env:GITHUB_ENV -Value "PINNED_PYTHON=$python"
+
+      - name: Test every option on Windows and write the guide
         timeout-minutes: 30
         env:
           REDIS_DIST: ${{ needs.prepare.outputs.redis_dist }}
         run: |
           Expand-Archive "$env:REDIS_DIST-msys2-with-Service.zip" -DestinationPath .
-          Copy-Item "$env:REDIS_DIST-msys2-with-Service\redis.conf" guide\redis.conf.packaged
-          python -I tools/config-guide/configguide.py verify --options guide/options.json --bin "$env:REDIS_DIST-msys2-with-Service" --platform windows --out guide/results-windows.json
-
-      - name: Write the guide
-        run: |
-          python -I tools/config-guide/configguide.py render --options guide/options.json --windows guide/results-windows.json --linux guide/results-linux.json --upstream-conf guide/redis.conf.upstream --packaged-conf guide/redis.conf.packaged --out guide/out/config
-          New-Item -ItemType Directory -Force guide/out/config/data | Out-Null
-          Copy-Item guide/results-windows.json, guide/results-linux.json guide/out/config/data/
+          ./scripts/config-guide-windows.ps1 -Python $env:PINNED_PYTHON -MsysRoot "$env:RUNNER_TEMP\msys64" `
+            -Dist "$env:REDIS_DIST-msys2-with-Service" -Guide guide
 
       - name: Compare with docs/config in this commit
         shell: bash
@@ -418,7 +380,9 @@ jobs:
             "- Source: ``redis-${{ env.RELEASE_VERSION }}.tar.gz`` from download.redis.io, SHA-256 ``$sourceSha``, checked against redis/redis-hashes before building."
             '- Compiler flags: -O2 without LTO, TLS enabled. Redis core only (no bundled modules).'
             '- Built and tested on a GitHub-hosted Windows runner, with every action pinned to a commit and no build caches.'
+            '- Toolchain: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in `toolchain/toolchain.lock`, the .NET SDK in `global.json` and NuGet packages in `packages.lock.json` of the tagged commit. `scripts/build-local.ps1` builds with the same versions on any Windows PC.'
             '- `RedisService.exe` (with-Service zip) runs Redis as a Windows service under a low-privilege account, saves on stop, restarts Redis after a crash.'
+            '- Self-contained: needs 64-bit Windows 10 or Windows Server 2016 or later and nothing else (no Visual C++ Redistributable, no .NET runtime, no MSYS2). The Redis programs use only the DLLs in the zip and Windows system DLLs; `RedisService.exe` has the .NET runtime built in.'
             '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service.'
             ''
             '## Known limits'

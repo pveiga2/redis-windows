@@ -15,6 +15,24 @@ redis-server.exe redis.conf
 RedisService.exe run --foreground
 ```
 
+## Requirements
+
+The zips are self-contained: nothing needs to be installed first. No Visual C++ Redistributable, no .NET runtime, no MSYS2 or Cygwin.
+
+- **Windows:** 64-bit Windows 10 or Windows Server 2016 or later (the minimum of the MSYS2 runtime; .NET 10 needs the same or older).
+- **Redis programs** (`redis-server.exe`, `redis-cli.exe`, `redis-benchmark.exe`, `redis-sentinel.exe`, `redis-check-*.exe`) load only DLLs shipped in the same folder plus Windows' own system DLLs. Keep the DLLs next to the exes:
+
+  | Shipped DLL | What it is |
+  |-------------|------------|
+  | `msys-2.0.dll` | MSYS2 runtime (POSIX layer). Uses only Windows system DLLs (`kernel32`, `ntdll`, and at run time `ws2_32`, `advapi32`, `iphlpapi` and similar) |
+  | `msys-crypto-4.dll`, `msys-ssl-4.dll` | OpenSSL, for TLS. Also uses Windows' `crypt32.dll` |
+  | `msys-gcc_s-seh-1.dll` | GCC support library |
+  | `msys-stdc++-6.dll` | C++ library. No shipped program loads it; kept as in upstream packages |
+
+- **`RedisService.exe`** is a self-contained .NET 10 single-file app: the .NET runtime is inside the exe. It uses the Universal C Runtime (`api-ms-win-crt-*.dll`), which is part of Windows 10 and Windows Server 2016 and later, and other Windows system DLLs only.
+
+Checked from the import tables of the 8.12.2 release files.
+
 ## Usage
 
 ### Option 1: RedisService.exe (Recommended)
@@ -221,9 +239,35 @@ Or use `RedisService.exe` which handles path conversion automatically.
 
 ## Technical Details
 
-- Build toolchain: MSYS2
+- Build toolchain: MSYS2, every package pinned in `toolchain/toolchain.lock`
 - Service wrapper: .NET 10.0
 - Path handling: RedisService auto-converts Windows ↔ Cygwin paths
+
+## Building Locally
+
+Local builds use exactly the toolchain of the release build: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in [`toolchain/toolchain.lock`](toolchain/toolchain.lock), the .NET SDK in `global.json` and NuGet packages in `packages.lock.json`. CI and local builds run the same scripts and refuse to build if the installed packages don't match the lock exactly.
+
+```powershell
+# From the checkout; everything goes under its parent folder (-Workspace to change it)
+powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12.2
+# -CompareRelease  compare with the published release, section by section
+# -Guide           also make the configuration guide
+# -NoService       skip RedisService.exe (when the .NET SDK from global.json isn't installed)
+```
+
+Needs only Windows PowerShell and, for `RedisService.exe`, the .NET SDK version in `global.json`. Where things end up (`<workspace>` is the checkout's parent folder):
+
+| Path | What |
+|------|------|
+| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2-with-Service\` | The executables, DLLs, `redis.conf` and `RedisService.exe`, as in the release zip |
+| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2\` | The same without `RedisService.exe` |
+| `<workspace>\work\build-<version>\*.zip` | Both folders zipped, laid out like the release zips |
+| `<workspace>\work\build-<version>\SHA256SUMS`, `sections.txt`, `toolchain-report.txt` | Hashes, per-section hashes, and every package version used |
+| `<workspace>\work\build-<version>\guide\out\config\` | Configuration guide (with `-Guide`) |
+| `<workspace>\toolchain\` | The pinned MSYS2 (one folder per lock) and Python |
+| `<workspace>\_cache\`, `<workspace>\_downloads\` | Downloaded packages, source tarballs and release zips |
+
+Builds of the same commit are meant to have identical code on any machine: the build ID comes from the source date instead of the host name and time, and the build folder is not recorded. `scripts/compare-builds.py` compares two builds section by section.
 
 ## Verifying a Release
 

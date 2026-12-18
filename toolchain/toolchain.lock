@@ -1,0 +1,129 @@
+# Every tool and package that builds and documents a release, pinned to an
+# exact version and SHA-256. CI (.github/workflows/build-redis.yml) and local
+# builds (scripts/build-local.ps1) both read this file, so a build on a PC uses
+# the same compiler, libraries and Python as the release build on GitHub.
+#
+# Both refuse to build if what they installed doesn't match this list exactly
+# (scripts/msys2-env.ps1 compares `pacman -Q` with the msys2-package lines).
+# The .NET SDK is pinned in global.json and NuGet packages in
+# packages.lock.json, the files dotnet itself reads.
+#
+# To move to newer packages: toolchain/update-msys2-lock.sh in a fresh MSYS2,
+# then open a pull request; CI builds with the new list before it merges.
+#
+# Format: one entry per line, fields separated by spaces.
+#   msystem <MSYS2 environment the build shell runs in>
+#   msys2-installer <release tag> <file> <sha256>   (github.com/msys2/msys2-installer)
+#   msys2-package <name> <version> <file> <sha256>  (repo.msys2.org/msys/x86_64)
+#   python-nuget <version> <file> <sha256>          (nuget.org package "python", from the PSF)
+#   linux-image <image@digest>                      (config guide's Linux reference build)
+
+# Same environment the 8.12.2 release was built in (setup-msys2 default).
+msystem MINGW64
+
+msys2-installer 2026-12-16 msys2-base-x86_64-20261216.sfx.exe a05733f07e50a41649316ed7d850f50ecaf1750b2a1bfba3fd31f9d9dfe41024
+
+# The installer's packages plus the toolchain, as installed for the 8.12.2
+# release on 18 Dec 2026 (hashes from MSYS2's signed package database).
+msys2-package base 2022.06-1 base-2022.06-1-any.pkg.tar.zst 1501b0f9e8859c4cee080cf89ea07dc16bcc5cd490383484bbff861ed88c3f4f
+msys2-package bash 5.3.20-3 bash-5.3.20-3-x86_64.pkg.tar.zst e7045fbbf82deb2551acd8386e1163236107c35952f0659bdbe4f5222269cd83
+msys2-package bash-completion 2.19.0-1 bash-completion-2.19.0-1-any.pkg.tar.zst ecc7369b8bcd441ff1575db675cc6087b2cac99ca19bf6e4514e8338fbbb359c
+msys2-package binutils 2.47-2 binutils-2.47-2-x86_64.pkg.tar.zst 6ea23191fc2a68954ebfeeb6488d8737cce6a6ffe7e820246e717478d30e56f7
+msys2-package brotli 1.2.1-1 brotli-1.2.1-1-x86_64.pkg.tar.zst 0cfd703cbe467c6b645444c5d1ec03f423dcaca241bb99b5baab61d70447cefd
+msys2-package bsdtar 3.8.11-3 bsdtar-3.8.11-3-x86_64.pkg.tar.zst 860c95d07329c1386bc9066911ab659f0e00f97a83b7305f97b046c64856eede
+msys2-package bzip2 1.0.8-5 bzip2-1.0.8-5-x86_64.pkg.tar.zst 1d475af90263ed41c5ebd38d8e832f884e2b332039908fb5e812cc851b4f2087
+msys2-package ca-certificates 20261123-2 ca-certificates-20261123-2-any.pkg.tar.zst ff97bf9d1500a0902c2d552dc34fc6631bc54eb898f9e649ae162bd2903ed7f9
+msys2-package coreutils 9.0-1 coreutils-9.0-1-x86_64.pkg.tar.zst 5f7a90dcd42b9c01f254c87312e731344d84c46be495ac0432d674dab3ba2442
+msys2-package curl 8.24.0-2 curl-8.24.0-2-x86_64.pkg.tar.zst 4c40494547ee59f5eb563f7a0ad8d3d38ecb89d8e93e06a1a35a8efeca371dc0
+msys2-package dash 0.5.13.6-1 dash-0.5.13.6-1-x86_64.pkg.tar.zst 19bb0d0a57ddb237b29602f879a02da8aa05236dc4efc83b357e77e5a26d66b4
+msys2-package file 5.48-3 file-5.48-3-x86_64.pkg.tar.zst e703e92eb64da5f6c797b56fa56f125638054f3348e37e572c6f28768ac04cec
+msys2-package filesystem 2026.10.29-1 filesystem-2026.10.29-1-x86_64.pkg.tar.zst af59cf41e3cae88d458e3caba42f55485d71e2eff5418b359a0adc65d6f91e55
+msys2-package findutils 4.11.0-3 findutils-4.11.0-3-x86_64.pkg.tar.zst 1ffa5479694ed9fc8740f1545738af73a5a1da84a40c8b788e2ec274d16d2b6c
+msys2-package gawk 5.4.2-1 gawk-5.4.2-1-x86_64.pkg.tar.zst 50d9bac1ff74bdbe2449006f38b6e06a211007287104cf18133394510b0341ee
+msys2-package gcc 16.2.0-1 gcc-16.2.0-1-x86_64.pkg.tar.zst 5a6a7a9bbfdb6ee9505cb3ca185f3d8eea328c05c0f49c354be70b416374c05c
+msys2-package gcc-libs 16.2.0-1 gcc-libs-16.2.0-1-x86_64.pkg.tar.zst 50e1bbbb1b4186ba1ed8c08cdbb5c0a8c2343e4b5747bace24273e26fb148471
+msys2-package getent 2.18.90-6 getent-2.18.90-6-x86_64.pkg.tar.zst d6bcece7733d5080c6125aedf7996bbbfd33067f432dd659447f34d8136d97ca
+msys2-package gettext 0.22.5-1 gettext-0.22.5-1-x86_64.pkg.tar.zst b31ab065c3538ecb1fb6ab48ab2b3049243d6d9e585331c882f38326eefc1831
+msys2-package gmp 6.3.0-2 gmp-6.3.0-2-x86_64.pkg.tar.zst f84536138e618d47a1df2da83916cfebbd449f159ffad52f994a71060a41cf34
+msys2-package gnupg 2.4.9-3 gnupg-2.4.9-3-x86_64.pkg.tar.zst ff78c8391e894c53ad0e3054f1e885e34f22072ad7f8578cd199e0d5657592b2
+msys2-package grep 1~3.12-1 grep-1~3.12-1-x86_64.pkg.tar.zst f7e7967b01b283a394834b10e8bb52b04b0839bc38ae7b4e908a1617cbe25bc7
+msys2-package gzip 1.15-1 gzip-1.15-1-x86_64.pkg.tar.zst 3f967c87cf041391d0d43819c91174742917ccc2d1bb9419050df29ef22f4bfd
+msys2-package inetutils 2.8-1 inetutils-2.8-1-x86_64.pkg.tar.zst b0a00adbdc549b54292db23530caf58bb0f150fc39359b99d074d6dee9aed677
+msys2-package info 7.2-4 info-7.2-4-x86_64.pkg.tar.zst d8c62cc464486953fa4e51074f0138ea8246fbfe061c2ef082d4a903feb75f17
+msys2-package isl 0.28-1 isl-0.28-1-x86_64.pkg.tar.zst 20c8d3a623fe948c9175b236236ae31b09e77e66dc514f8467d35e81a8514f95
+msys2-package less 710-1 less-710-1-x86_64.pkg.tar.zst 894a643ecd01861490e5767873d67b55cd5a2faf2c77b0b24a62dbba7bd038fd
+msys2-package libargp 20260115-1 libargp-20260115-1-x86_64.pkg.tar.zst 34ff307975c269d552045bab47019551d0e643d5c129e6080d1e26140d35735d
+msys2-package libasprintf 0.22.5-1 libasprintf-0.22.5-1-x86_64.pkg.tar.zst fdd59ae72d355ae1c5615f12429493611782f3e38bf1f7ca9ca83b61fcfb6c26
+msys2-package libassuan 3.0.2-1 libassuan-3.0.2-1-x86_64.pkg.tar.zst f6414e08f432e2fb130b23deb3c5c99f68c1f09768599f634c6138db50d1823f
+msys2-package libbz2 1.0.8-5 libbz2-1.0.8-5-x86_64.pkg.tar.zst b4a7394f5a93dc1596b6d46aa18c6365e2126a44e0355e48092c55e986833c0c
+msys2-package libcurl 8.24.0-2 libcurl-8.24.0-2-x86_64.pkg.tar.zst 389c31992347709b44854fbaddf2c9d8138afb51dfa4853418d5c6bec5feac47
+msys2-package libffi 3.8.3-1 libffi-3.8.3-1-x86_64.pkg.tar.zst 8120a3477d5bb8c71e37119fe0075f58294546ba6790cd3871941a07a688e5d1
+msys2-package libgcrypt 1.12.5-1 libgcrypt-1.12.5-1-x86_64.pkg.tar.zst a39ac5bc54aaf6390020db83df50cc6f32ded1876aadbcbe86ea80e58b74f073
+msys2-package libgettextpo 0.22.5-1 libgettextpo-0.22.5-1-x86_64.pkg.tar.zst a9f3ef6b3712e20f0dc6eecaf8c2ec6aff5f259b2dbe87422a0aaca7b27c98d5
+msys2-package libgnutls 3.8.14-2 libgnutls-3.8.14-2-x86_64.pkg.tar.zst 87f813d4dcbc2bbda0f52079a4d7ad69a9c44ae526475dfefa0f91c93e1e4be0
+msys2-package libgpg-error 1.62-1 libgpg-error-1.62-1-x86_64.pkg.tar.zst 8fb0c588b1e63a08557a95cf314352df9b81cab1eb1c1cb91d66261e5aa17d51
+msys2-package libhogweed 4.0-2 libhogweed-4.0-2-x86_64.pkg.tar.zst 4b41beeb92617c4b90cca31bc3d2e22e16d86b2d1d25e51dfa56e0637e1f2c8c
+msys2-package libiconv 1.19.1-1 libiconv-1.19.1-1-x86_64.pkg.tar.zst 74efd2897aab2c68e465c6554e615d40c3c83d2e0a51a87309851030ca794cb9
+msys2-package libidn2 2.3.8-1 libidn2-2.3.8-1-x86_64.pkg.tar.zst 55e0de96b893e9f67f14a4283d411fc2a45d7b59333bc16e2a9b16e5bfc9282f
+msys2-package libintl 0.22.5-1 libintl-0.22.5-1-x86_64.pkg.tar.zst 336d66b9d95cf9c1804958f8e260762a3e83bf158ed5981f783bc772a31073cf
+msys2-package libksba 1.9.2-1 libksba-1.9.2-1-x86_64.pkg.tar.zst e20a56875cbd1b6022011e0d0072ec3064e705fa4a9b59f7661d6e6900283414
+msys2-package liblz4 1.11.1-1 liblz4-1.11.1-1-x86_64.pkg.tar.zst b35db1392281429746698daaee05934d3eaa437a585f723b1723bca409189742
+msys2-package liblzma 5.8.5-1 liblzma-5.8.5-1-x86_64.pkg.tar.zst 943413b5329ec4d3e18a936f13ca0d88c06e30f1177bf5d9007cdd396d169d98
+msys2-package libnettle 4.0-2 libnettle-4.0-2-x86_64.pkg.tar.zst ac19e66a0acc510332dee02eb0ff110098f2ddc426c4502a98aab5247847f67e
+msys2-package libnghttp2 1.71.0-2 libnghttp2-1.71.0-2-x86_64.pkg.tar.zst dd99ffd44d1b0c072aed0f378a2c38d193439c80349900c652087042ec23e911
+msys2-package libnghttp3 1.19.0-1 libnghttp3-1.19.0-1-x86_64.pkg.tar.zst b437330208be60208753fc4a384f2b6a6403a732b8974b17e7bf85473b274582
+msys2-package libngtcp2 1.26.0-2 libngtcp2-1.26.0-2-x86_64.pkg.tar.zst a36645aad55fc2a43ad0c121a91957648a01cbe4006f690338cd9ce0c1987257
+msys2-package libnpth 1.8-1 libnpth-1.8-1-x86_64.pkg.tar.zst 29803ea796a2766396351d4c7786e33f7a64ebe2576968ec5dd55338eada08fb
+msys2-package libopenssl 4.1.1-2 libopenssl-4.1.1-2-x86_64.pkg.tar.zst e232866ef266293ad0ec35e8281a783a91edba95427395454b21405d5615b361
+msys2-package libp11-kit 0.26.6-1 libp11-kit-0.26.6-1-x86_64.pkg.tar.zst f7dd4019541d7d9cb0e6e0ab87d0909aeacc14067ca0280c6addc63ca2cbd30a
+msys2-package libpcre2_8 10.50-1 libpcre2_8-10.50-1-x86_64.pkg.tar.zst 10333060022fc7108797756c741ef81c101ac736bf9c55a17452733b8ccbb137
+msys2-package libpsl 0.23.3-2 libpsl-0.23.3-2-x86_64.pkg.tar.zst b5943489dfcec2996c510194b5387242b9b9bcc3ec7957d43a7658c50c299c57
+msys2-package libreadline 8.3.006-2 libreadline-8.3.006-2-x86_64.pkg.tar.zst e6c44cca4dcfd3821a4bcfca36bfef244af184e6963076bfcb15727001bfe8d2
+msys2-package libsqlite 3.55.0-1 libsqlite-3.55.0-1-x86_64.pkg.tar.zst 5d7e5f1fd5d49ded665b675f3e7abd970a2c37b6b4a6f2f503176d6dd4efa25f
+msys2-package libssh2 1.11.1-3 libssh2-1.11.1-3-x86_64.pkg.tar.zst 49fdf78e1b584d736c3f19bff1699bdbb5b360188a573dc5cc402b02b6610661
+msys2-package libtasn1 4.21.0-2 libtasn1-4.21.0-2-x86_64.pkg.tar.zst 01e43158d6c0274a86cebbeaa2f21cfb0bd42e03be6fa03cabb2f47668d7afe9
+msys2-package libunistring 1.5-1 libunistring-1.5-1-x86_64.pkg.tar.zst 34ef3f41d59c0ad06d65976c5b05117e061c6e1c30c860a15c884c8a3910633a
+msys2-package libutil-linux 2.42.4-1 libutil-linux-2.42.4-1-x86_64.pkg.tar.zst 2047341b34c7dfb1231615446c7ba7d9d43f57cc5e1b2b2e89376f67c3965e9b
+msys2-package libxcrypt 4.5.2-1 libxcrypt-4.5.2-1-x86_64.pkg.tar.zst e63db0aa2b708359e25f61f506e2d2c92c315febf5f88cc9f386e4ec0bdf4fa5
+msys2-package libzstd 1.6.0-1 libzstd-1.6.0-1-x86_64.pkg.tar.zst a07c65034dccb9a3d6ce86910b540ce90e68c1f4d66a07258ea72b9409b520c6
+msys2-package make 4.4.1-3 make-4.4.1-3-x86_64.pkg.tar.zst af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d
+msys2-package mintty 1~3.8.4-1 mintty-1~3.8.4-1-x86_64.pkg.tar.zst da4f604e653e233d82f6771f86be1566825331a3b3fbbc1302344f7aa3721314
+msys2-package mpc 1.4.1-1 mpc-1.4.1-1-x86_64.pkg.tar.zst 0f5073ec2e8be265854ee3c7cb1079b5e8e02264d53e659d8414988c6c182f16
+msys2-package mpfr 4.2.2-2 mpfr-4.2.2-2-x86_64.pkg.tar.zst 438f338e686cb2e20b805ffd74385f0d23ff9dc72026f4fd425fc15c8128491d
+msys2-package msys2-keyring 1~20261203-1 msys2-keyring-1~20261203-1-any.pkg.tar.zst 6a06d25ea320bb9626aec103f63383c975e12434b56f3846cc88f665a3cac431
+msys2-package msys2-launcher 1.5-3 msys2-launcher-1.5-3-x86_64.pkg.tar.zst 56b1170274fc33014e6d857e4e4d32a20975be0e23ed8385bb7372520118aa84
+msys2-package msys2-runtime 3.6.12-1 msys2-runtime-3.6.12-1-x86_64.pkg.tar.zst c0dbaa624e29be6d08cf5c65609dca6c749431109e4572bf446a3ca9b4c4fd7c
+msys2-package msys2-runtime-devel 3.6.12-1 msys2-runtime-devel-3.6.12-1-x86_64.pkg.tar.zst fc4722edfc14b26969ba4ff76afb2fabdf1891cdee4a4dc97c5767e32f285711
+msys2-package msys2-w32api-headers 14.0.0.r777.g38da246f8-1 msys2-w32api-headers-14.0.0.r777.g38da246f8-1-x86_64.pkg.tar.zst f09ce04976eb422e55c733e239f7c0359978f3116566dc545d73f49a1dd5f3e2
+msys2-package msys2-w32api-runtime 14.0.0.r777.g38da246f8-1 msys2-w32api-runtime-14.0.0.r777.g38da246f8-1-x86_64.pkg.tar.zst e5905e89ddb29fdabe8ffa16b42d0ed70e4445ae2928e63982472bbe27ea6567
+msys2-package nano 9.4-1 nano-9.4-1-x86_64.pkg.tar.zst ddb66cfd8fe32919e4f71927ca01ba249e956871deb2e0f77013b810c034c2ac
+msys2-package ncurses 6.6-2 ncurses-6.6-2-x86_64.pkg.tar.zst 828c92f09b17f00d3b49362fcfa4affa58e5e50e238f290ea36eb7a690da3acb
+msys2-package nettle 4.0-2 nettle-4.0-2-x86_64.pkg.tar.zst 2021ba423faee5415dd2c9865abd6ba0255e485e237535beb9237f684682d636
+msys2-package openssl 4.1.1-2 openssl-4.1.1-2-x86_64.pkg.tar.zst cdae7ce1e9bd2e4b45a20c4282a3ad72e90798733971c9ed4bc95523e66375a5
+msys2-package openssl-devel 4.1.1-2 openssl-devel-4.1.1-2-x86_64.pkg.tar.zst adce58b5e123af2615f0c87e122260f786341d6c24d409ded23fa409be3bbe0f
+msys2-package p11-kit 0.26.6-1 p11-kit-0.26.6-1-x86_64.pkg.tar.zst 9de9113b10d78ea81b102b6ce58aa5786f9de44300251223e694eb4b35e64b61
+msys2-package pacman 6.1.0-34 pacman-6.1.0-34-x86_64.pkg.tar.zst b08256a4ad4cbd2e981717a7fc8cadd47643280b2e829cd30392b7d0e04b21af
+msys2-package pacman-contrib 1.13.1-2 pacman-contrib-1.13.1-2-x86_64.pkg.tar.zst e3ede5cd389d0cceadb6200fc6847c07143280daef027ce2392019f94b7ba2d9
+msys2-package pacman-mirrors 20261213-1 pacman-mirrors-20261213-1-any.pkg.tar.zst 74e6d3cc5ed473f3747ba1870d49debc9979e6ec331b1bf4dbd244a17d4128e5
+msys2-package pinentry 1.3.3-1 pinentry-1.3.3-1-x86_64.pkg.tar.zst 6a72ff654a57181dbb168951a24147dd6cf3f53c0df6250b96a4cca6eeb4837c
+msys2-package pkgconf 3.0.11-1 pkgconf-3.0.11-1-x86_64.pkg.tar.zst 7a0ab528bac969e66d65f3a0a510cbc85dad3d8a201b421aab94c485a8eb9022
+msys2-package rebase 4.6.6-2 rebase-4.6.6-2-x86_64.pkg.tar.zst eb055d7320175b8585f3d03f03aade778e5a1dfa2995e6b684bd2a9762f1551b
+msys2-package sed 4.10-1 sed-4.10-1-x86_64.pkg.tar.zst 8f3403c0e52dd8deb91ef0700075e190cfcd020d25913f7bffc36b61ad53da33
+msys2-package tar 1.35-3 tar-1.35-3-x86_64.pkg.tar.zst 71983bed200c4026cdec157837d989728d3de65e8cf644e03876df41a0f1b7c4
+msys2-package time 1.10-1 time-1.10-1-x86_64.pkg.tar.zst 53bd332145effa8afec1209c105fe9b5264a5692ff35e0d03d96d2058ea7ae61
+msys2-package tzcode 2026f-1 tzcode-2026f-1-x86_64.pkg.tar.zst 25392775d938fe1d11f7147f426fb7db2012abe980d1456f0f026c65518a540c
+msys2-package util-linux 2.42.4-1 util-linux-2.42.4-1-x86_64.pkg.tar.zst 124832c1c66bfc090ed7f2679ccf96c38961d881090ee6ed28a8a804e360ea11
+msys2-package wget 1.25.0-8 wget-1.25.0-8-x86_64.pkg.tar.zst 8e5d036e106a44fc4478aaabd078c50ccff08b06acfab6da135a003e73168242
+msys2-package which 2.26-1 which-2.26-1-x86_64.pkg.tar.zst 019c7f47d07b986b21d2c58729808e95e91b2553164495ec57f84036d8799c3a
+msys2-package windows-default-manifest 20260815-3 windows-default-manifest-20260815-3-x86_64.pkg.tar.zst 34432d1ed4d09ebba9f68eb47fa01f0021bb2bc5ae3d21c68d779b9aa0e4542c
+msys2-package xz 5.8.5-1 xz-5.8.5-1-x86_64.pkg.tar.zst 1b5df466feccd219909442e88c33c44bdd55689873186a12bff42ce22ed661e9
+msys2-package zip 3.0-5 zip-3.0-5-x86_64.pkg.tar.zst 874e20bf625fbe577949444faf30ab9a725dbd4886ec9bff26459152da7f831c
+msys2-package zlib 1.4-1 zlib-1.4-1-x86_64.pkg.tar.zst bafd3abf8b773ec28b6571d465a53a4e7afed4824cc1eec52f3bfbd6fa556ab9
+msys2-package zstd 1.6.0-1 zstd-1.6.0-1-x86_64.pkg.tar.zst 4e968f732072277bb7503388f8cfb8c4eb0bfa047aaf451bc64e45eccdba887b
+
+# Python for the configuration guide on Windows (and the CI test helpers).
+python-nuget 3.15.3 python.3.15.3.nupkg eab0df8436d8edef599d8fabdc24364698441c26e066aa8428d29dba0c6de7b4
+
+# Linux reference build for the configuration guide: Debian trixie with gcc,
+# make, OpenSSL headers and the same Python version.
+linux-image python:3.15.3-trixie@sha256:4150102bd245c4ac13cad52d3ab4f6e9ecfc725283a6b3775fcb00a6934fdeeb
