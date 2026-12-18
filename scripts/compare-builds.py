@@ -8,8 +8,13 @@ For every exe and dll in both builds it prints one of:
   identical       same bytes
   same code       code (.text) and every other section the same; only header
                   fields such as the link timestamp and checksum differ
-  differs         lists each section that differs, with how many bytes, and
-                  for data sections the text strings found only in A or only in B
+  differs         code differs: .text, or the data appended after the last
+                  section (where a .NET single-file exe keeps its program).
+                  Lists each section that differs, with how many bytes, and
+                  for data sections the text strings found only in A or only in B.
+                  A different build ID string moves data, which changes the
+                  addresses in .text too; builds from this repository use a
+                  fixed build ID, so two of them should have identical code
 Exits 0 when no file has different code (.text), 1 otherwise.
 Standard library only.
 """
@@ -49,6 +54,7 @@ def pe(data):
     opt = coff + 20
     checksum = struct.unpack_from("<I", data, opt + 64)[0]
     sections = {}
+    end = 0
     table = opt + opt_size
     for i in range(nsections):
         raw = data[table + 40 * i:table + 40 * (i + 1)]
@@ -57,6 +63,10 @@ def pe(data):
             name = "/" + name[1:]
         size, offset = struct.unpack_from("<II", raw, 16)
         sections[name] = data[offset:offset + size]
+        end = max(end, offset + size)
+    # Bytes after the last section: a .NET single-file app keeps its whole
+    # program there (RedisService.exe), so it counts as code.
+    sections["(appended data)"] = data[end:]
     # Headers with the timestamp and checksum blanked, to compare the rest.
     headers = bytearray(data[:table + 40 * nsections])
     headers[coff + 4:coff + 8] = b"\0" * 4
@@ -93,7 +103,7 @@ def compare(name, a, b):
             lines.append("  %s: only in %s" % (sec, "B" if sa is None else "A"))
             other_differs = True
             continue
-        if sec == ".text":
+        if sec in (".text", "(appended data)"):
             code_differs = True
         else:
             other_differs = True
