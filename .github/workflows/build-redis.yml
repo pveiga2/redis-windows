@@ -299,6 +299,12 @@ jobs:
             '- `RedisService.exe` (with-Service zip) runs Redis as a Windows service under a low-privilege account, saves on stop, restarts Redis after a crash.'
             '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service.'
             ''
+            '## Known limits'
+            ''
+            '- About 2,040 simultaneous client connections at most: past that the MSYS2 socket layer refuses new connections (the server keeps running). Redis reports maxclients 3168, so set `maxclients 2000` or lower.'
+            '- Latency grows with the number of open connections, because the event loop uses select() on MSYS2.'
+            '- No Redis 8 modules (JSON, Search, time series, probabilistic types).'
+            ''
             '## SHA-256 hashes'
             ''
           ) | Out-File -FilePath release_body.txt
