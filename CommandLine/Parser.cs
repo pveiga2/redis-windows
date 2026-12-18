@@ -69,6 +69,20 @@ public static class CommandLineParser
                         options.StartMode = args[++i].ToLowerInvariant();
                     }
                     break;
+
+                case "--account":
+                    if (i + 1 < args.Length)
+                    {
+                        options.Account = args[++i];
+                    }
+                    break;
+
+                case "--password":
+                    if (i + 1 < args.Length)
+                    {
+                        options.Password = args[++i];
+                    }
+                    break;
             }
         }
 
@@ -186,6 +200,9 @@ Options:
   --display-name <NAME>    Service display name
   --description <TEXT>     Service description
   --start-mode <MODE>      Start type: auto, manual (default: auto)
+  --account <NAME>         Service account (default: NT SERVICE\<service name>;
+                           LocalSystem for the old, fully privileged behaviour)
+  --password <PASSWORD>    Password for --account, only for a regular user
   -h, --help               Show help
   -v, --version            Show version
 

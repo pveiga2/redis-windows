@@ -80,6 +80,9 @@ Options:
   -f, --foreground         Run in foreground
   --service-name <NAME>    Service name (default: Redis)
   --start-mode <MODE>      Startup type (auto/manual)
+  --account <NAME>         Service account (default: NT SERVICE\<service name>;
+                           LocalSystem for the old, fully privileged behaviour)
+  --password <PASSWORD>    Password for --account, only for a regular user
   -h, --help               Show help
   -v, --version            Show version
 ```

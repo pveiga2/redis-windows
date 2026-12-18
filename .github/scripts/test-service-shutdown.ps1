@@ -1,5 +1,7 @@
-# Installs the packaged RedisService as a real Windows service, writes a key,
-# stops the service and checks that Redis saved the key to disk before exiting.
+# Installs the packaged RedisService as a real Windows service and checks:
+# - it runs as its own virtual account (NT SERVICE\<name>), not LocalSystem;
+# - stopping the service makes Redis save, so a key survives a restart;
+# - if redis-server is killed, Windows restarts the service automatically.
 # Uses a password (requirepass) so the shutdown path must authenticate.
 param(
     [Parameter(Mandatory = $true)][string]$Dist
@@ -38,6 +40,10 @@ try {
     & (Join-Path $Dist 'RedisService.exe') install --service-name $service -c $conf --dir $data --port $port --start-mode manual
     if ($LASTEXITCODE -ne 0) { throw 'Service install failed' }
 
+    $startName = (Get-CimInstance Win32_Service -Filter "Name='$service'").StartName
+    if ($startName -ne "NT SERVICE\$service") { throw "Service runs as '$startName', expected NT SERVICE\$service" }
+    Write-Output "Service account: $startName"
+
     Start-Service $service
     Wait-RedisReady
 
@@ -60,6 +66,25 @@ try {
     if ($value -ne 'persist_value') { throw "Key lost after restart, got: '$value'" }
 
     Write-Output 'Shutdown persistence test passed'
+
+    # Crash recovery: kill redis-server behind the service's back. The
+    # wrapper must fail the service so Windows restarts it (first restart
+    # after 5 s).
+    $before = (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId
+    Stop-Process -Name 'redis-server' -Force
+    $recovered = $false
+    for ($i = 0; $i -lt 60; $i++) {
+        Start-Sleep -Seconds 1
+        $svc = Get-CimInstance Win32_Service -Filter "Name='$service'"
+        if ($svc.State -eq 'Running' -and $svc.ProcessId -ne $before -and (Invoke-Cli PING) -eq 'PONG') {
+            $recovered = $true
+            break
+        }
+    }
+    if (-not $recovered) { throw 'Service did not restart Redis after it was killed' }
+    $value = Invoke-Cli GET persist_key
+    if ($value -ne 'persist_value') { throw "Key lost after crash restart, got: '$value'" }
+    Write-Output "Crash recovery test passed (restarted in $i s)"
 }
 catch {
     # The service host only logs warnings and errors to the event log, and
