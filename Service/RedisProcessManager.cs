@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace RedisService.Service;
 
 /// <summary>
-/// Redis 进程管理器
+/// Redis process manager
 /// </summary>
 public class RedisProcessManager : IDisposable
 {
@@ -18,7 +18,7 @@ public class RedisProcessManager : IDisposable
     private Task<string>? _cliStderr;
 
     /// <summary>
-    /// 进程退出事件
+    /// Process exit event
     /// </summary>
     public event EventHandler<ProcessExitedEventArgs>? ProcessExited;
 
@@ -29,17 +29,17 @@ public class RedisProcessManager : IDisposable
     }
 
     /// <summary>
-    /// 进程是否正在运行
+    /// Whether the process is running
     /// </summary>
     public bool IsRunning => _redisProcess != null && !_redisProcess.HasExited;
 
     /// <summary>
-    /// 进程 ID
+    /// Process ID
     /// </summary>
     public int? ProcessId => _redisProcess?.Id;
 
     /// <summary>
-    /// 启动 Redis 进程
+    /// Start the Redis process
     /// </summary>
     public async Task<bool> StartAsync(CancellationToken cancellationToken = default)
     {
@@ -48,7 +48,7 @@ public class RedisProcessManager : IDisposable
         {
             if (_redisProcess != null && !_redisProcess.HasExited)
             {
-                _logger?.LogWarning("Redis 进程已在运行中");
+                _logger?.LogWarning("Redis process is already running");
                 return true;
             }
 
@@ -59,12 +59,12 @@ public class RedisProcessManager : IDisposable
 
             if (!File.Exists(redisServerPath))
             {
-                _logger?.LogError("找不到 redis-server.exe: {Path}", redisServerPath);
+                _logger?.LogError("redis-server.exe not found: {Path}", redisServerPath);
                 return false;
             }
 
             var arguments = _config.BuildArguments();
-            _logger?.LogInformation("启动 Redis: {Path} {Args}", redisServerPath, arguments);
+            _logger?.LogInformation("Starting Redis: {Path} {Args}", redisServerPath, arguments);
 
             var startInfo = new ProcessStartInfo(redisServerPath, arguments)
             {
@@ -79,17 +79,17 @@ public class RedisProcessManager : IDisposable
 
             if (_redisProcess == null)
             {
-                _logger?.LogError("无法启动 Redis 进程");
+                _logger?.LogError("Cannot start the Redis process");
                 return false;
             }
 
-            // 启用事件处理
+            // Enable event handling
             _redisProcess.EnableRaisingEvents = true;
             _redisProcess.Exited += OnProcessExited;
             _redisProcess.OutputDataReceived += OnOutputDataReceived;
             _redisProcess.ErrorDataReceived += OnErrorDataReceived;
 
-            // 开始异步读取输出
+            // Start reading output asynchronously
             _redisProcess.BeginOutputReadLine();
             _redisProcess.BeginErrorReadLine();
 
@@ -98,7 +98,7 @@ public class RedisProcessManager : IDisposable
             var process = _redisProcess;
             var pid = process.Id;
 
-            // 等待一小段时间确认进程已启动
+            // Wait briefly to confirm the process has started
             await Task.Delay(100, cancellationToken);
 
             if (_redisProcess == null || process.HasExited)
@@ -107,7 +107,7 @@ public class RedisProcessManager : IDisposable
                 return false;
             }
 
-            _logger?.LogInformation("Redis 进程已启动，PID: {ProcessId}", pid);
+            _logger?.LogInformation("Redis process started, PID: {ProcessId}", pid);
             return true;
         }
         finally
@@ -242,7 +242,7 @@ public class RedisProcessManager : IDisposable
     }
 
     /// <summary>
-    /// 异步等待进程退出（性能优化：不阻塞线程池）
+    /// Wait asynchronously for the process to exit (does not block the thread pool)
     /// </summary>
     private static Task WaitForExitAsync(Process process, CancellationToken cancellationToken)
     {
@@ -259,14 +259,14 @@ public class RedisProcessManager : IDisposable
 
         process.Exited += OnExited;
 
-        // 处理已退出的情况
+        // Handle the case where it has already exited
         if (process.HasExited)
         {
             process.Exited -= OnExited;
             return Task.CompletedTask;
         }
 
-        // 注册取消
+        // Register for cancellation
         cancellationToken.Register(() =>
         {
             process.Exited -= OnExited;
@@ -288,9 +288,9 @@ public class RedisProcessManager : IDisposable
         catch { }
         var exitCode = process?.ExitCode ?? -1;
         if (_stopping)
-            _logger?.LogInformation("Redis 进程已退出，退出码: {ExitCode}", exitCode);
+            _logger?.LogInformation("Redis process exited, exit code: {ExitCode}", exitCode);
         else
-            _logger?.LogWarning("Redis 进程意外退出，退出码: {ExitCode}", exitCode);
+            _logger?.LogWarning("Redis process exited unexpectedly, exit code: {ExitCode}", exitCode);
 
         ProcessExited?.Invoke(this, new ProcessExitedEventArgs(exitCode, process?.StartTime ?? DateTime.MinValue, DateTime.Now));
 
@@ -340,7 +340,7 @@ public class RedisProcessManager : IDisposable
 }
 
 /// <summary>
-/// 进程退出事件参数
+/// Process exit event arguments
 /// </summary>
 public class ProcessExitedEventArgs(int exitCode, DateTime startTime, DateTime exitTime) : EventArgs
 {
