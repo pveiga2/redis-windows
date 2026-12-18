@@ -23,7 +23,9 @@ on:
 
 
 permissions:
-  contents: write  # publish releases
+  contents: write      # publish releases
+  id-token: write      # build provenance attestations (attest job only)
+  attestations: write
 
 jobs:
   build-redis:

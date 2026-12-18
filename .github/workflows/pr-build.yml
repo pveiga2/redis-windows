@@ -22,6 +22,14 @@ jobs:
 
   build-redis:
     needs: version
+    # build-redis.yml's attest and release jobs ask for these, and GitHub
+    # checks a called workflow's permissions before it skips any job. With
+    # publish_release false those two jobs never run, and the jobs that do
+    # run (prepare, build-msys2) declare contents: read for themselves.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/build-redis.yml
     with:
       release_version: ${{ needs.version.outputs.redis_version }}

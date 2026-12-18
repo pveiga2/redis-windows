@@ -55,6 +55,10 @@ jobs:
 
   build-redis:
     needs: check-new-version
+    permissions:
+      contents: write      # publish releases
+      id-token: write      # build provenance attestations (attest job only)
+      attestations: write
     if: ${{ needs.check-new-version.outputs.new_version_found == 'true' }}
     uses: ./.github/workflows/build-redis.yml
     with:
