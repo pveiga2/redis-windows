@@ -61,6 +61,53 @@ public static class ServiceManager
         IntPtr hService,
         ref SERVICE_STATUS lpServiceStatus);
 
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ChangeServiceConfig2(
+        IntPtr hService,
+        uint dwInfoLevel,
+        ref SERVICE_DESCRIPTION lpInfo);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ChangeServiceConfig2(
+        IntPtr hService,
+        uint dwInfoLevel,
+        ref SERVICE_FAILURE_ACTIONS lpInfo);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ChangeServiceConfig2(
+        IntPtr hService,
+        uint dwInfoLevel,
+        ref SERVICE_FAILURE_ACTIONS_FLAG lpInfo);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SERVICE_DESCRIPTION
+    {
+        public string? lpDescription;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SERVICE_FAILURE_ACTIONS
+    {
+        public uint dwResetPeriod;
+        public string? lpRebootMsg;
+        public string? lpCommand;
+        public uint cActions;
+        public IntPtr lpsaActions;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SC_ACTION
+    {
+        public uint Type;
+        public uint Delay;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SERVICE_FAILURE_ACTIONS_FLAG
+    {
+        public int fFailureActionsOnNonCrashFailures;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct SERVICE_STATUS
     {
@@ -101,6 +148,14 @@ public static class ServiceManager
     private const uint SERVICE_STOP_PENDING = 0x3;
     private const uint SERVICE_RUNNING = 0x4;
 
+    // ChangeServiceConfig2 info levels
+    private const uint SERVICE_CONFIG_DESCRIPTION = 1;
+    private const uint SERVICE_CONFIG_FAILURE_ACTIONS = 2;
+    private const uint SERVICE_CONFIG_FAILURE_ACTIONS_FLAG = 4;
+
+    // Recovery action types
+    private const uint SC_ACTION_RESTART = 1;
+
     // Error codes
     private const int ERROR_SERVICE_EXISTS = 1073;
     private const int ERROR_SERVICE_DOES_NOT_EXIST = 1060;
@@ -116,7 +171,9 @@ public static class ServiceManager
         string binaryPath,
         string? displayName = null,
         string? description = null,
-        string startMode = "auto")
+        string startMode = "auto",
+        string? account = null,
+        string? password = null)
     {
         var scManager = OpenSCManager(null, null, SC_MANAGER_ALL_ACCESS);
         if (scManager == IntPtr.Zero)
@@ -146,8 +203,8 @@ public static class ServiceManager
                 null,
                 null,
                 null,
-                null,
-                null);
+                account,
+                password);
 
             if (service == IntPtr.Zero)
             {
@@ -166,6 +223,8 @@ public static class ServiceManager
                 {
                     SetServiceDescription(service, description);
                 }
+
+                SetRestartOnFailure(service);
             }
             finally
             {
@@ -300,9 +359,58 @@ public static class ServiceManager
     /// </summary>
     private static void SetServiceDescription(IntPtr service, string description)
     {
-        // The description would be set with ChangeServiceConfig2
-        // Simplified here: the description is NOT set
-        // A full implementation needs more P/Invoke declarations
+        var info = new SERVICE_DESCRIPTION { lpDescription = description };
+        if (!ChangeServiceConfig2(service, SERVICE_CONFIG_DESCRIPTION, ref info))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set the service description");
+        }
+    }
+
+    /// <summary>
+    /// Configure recovery: restart the service 5 s, 10 s and 30 s after a
+    /// failure, resetting the failure count after a day without failures.
+    /// Also treat a stop with a non-zero exit code as a failure, which is how
+    /// the wrapper reports that Redis died.
+    /// </summary>
+    private static void SetRestartOnFailure(IntPtr service)
+    {
+        var actions = new[]
+        {
+            new SC_ACTION { Type = SC_ACTION_RESTART, Delay = 5_000 },
+            new SC_ACTION { Type = SC_ACTION_RESTART, Delay = 10_000 },
+            new SC_ACTION { Type = SC_ACTION_RESTART, Delay = 30_000 },
+        };
+
+        var size = Marshal.SizeOf<SC_ACTION>();
+        var buffer = Marshal.AllocHGlobal(size * actions.Length);
+        try
+        {
+            for (int i = 0; i < actions.Length; i++)
+            {
+                Marshal.StructureToPtr(actions[i], buffer + i * size, false);
+            }
+
+            var info = new SERVICE_FAILURE_ACTIONS
+            {
+                dwResetPeriod = 24 * 60 * 60,
+                cActions = (uint)actions.Length,
+                lpsaActions = buffer
+            };
+            if (!ChangeServiceConfig2(service, SERVICE_CONFIG_FAILURE_ACTIONS, ref info))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set the service recovery actions");
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+
+        var flag = new SERVICE_FAILURE_ACTIONS_FLAG { fFailureActionsOnNonCrashFailures = 1 };
+        if (!ChangeServiceConfig2(service, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, ref flag))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set the service recovery flag");
+        }
     }
 
     /// <summary>

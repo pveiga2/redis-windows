@@ -133,6 +133,18 @@ public class InstallOptions : RunOptions
     /// Start type: auto, manual, disabled
     /// </summary>
     public string StartMode { get; set; } = "auto";
+
+    /// <summary>
+    /// Account the service runs as. Null means the service's own virtual
+    /// account (NT SERVICE\&lt;service name&gt;); "LocalSystem" keeps the old,
+    /// fully privileged behaviour.
+    /// </summary>
+    public string? Account { get; set; }
+
+    /// <summary>
+    /// Password for Account, needed only for a regular user account.
+    /// </summary>
+    public string? Password { get; set; }
 }
 
 /// <summary>

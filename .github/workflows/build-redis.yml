@@ -157,7 +157,7 @@ jobs:
             Stop-Process -Name "redis-server" -ErrorAction SilentlyContinue
           }
 
-      - name: Test service shutdown persistence with MSYS2
+      - name: Test Windows service (account, shutdown save, crash restart)
         timeout-minutes: 10
         run: ./.github/scripts/test-service-shutdown.ps1 -Dist ".\${{ env.REDIS_DIST }}-msys2-with-Service"
 

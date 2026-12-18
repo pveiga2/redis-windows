@@ -69,8 +69,12 @@ class Program
         if (options.Port.HasValue)
             serviceArgs.Add($"--port {options.Port.Value}");
 
-        if (!string.IsNullOrEmpty(options.DataDirectory))
-            serviceArgs.Add($"--dir \"{options.DataDirectory}\"");
+        // Store absolute paths: a service's working directory is System32.
+        var dataDirectory = string.IsNullOrEmpty(options.DataDirectory)
+            ? null
+            : Path.GetFullPath(options.DataDirectory);
+        if (dataDirectory != null)
+            serviceArgs.Add($"--dir \"{dataDirectory}\"");
 
         if (!string.IsNullOrEmpty(options.LogLevel))
             serviceArgs.Add($"--loglevel {options.LogLevel}");
@@ -81,6 +85,12 @@ class Program
         // Build the full binary path
         var binaryPath = $"\"{exePath}\" {string.Join(" ", serviceArgs)}";
 
+        // By default the service runs as its own low-privilege virtual
+        // account instead of LocalSystem, so a Redis exploit cannot take
+        // over the whole machine.
+        var runsAsLocalSystem = string.Equals(options.Account, "LocalSystem", StringComparison.OrdinalIgnoreCase);
+        var account = runsAsLocalSystem ? null : options.Account ?? $@"NT SERVICE\{options.ServiceName}";
+
         try
         {
             ServiceManager.InstallService(
@@ -88,9 +98,16 @@ class Program
                 binaryPath,
                 options.DisplayName ?? "Redis Server",
                 options.Description ?? "Redis in-memory data structure store",
-                options.StartMode);
+                options.StartMode,
+                account,
+                options.Password);
 
-            Console.WriteLine($"Service '{options.ServiceName}' installed.");
+            Console.WriteLine($"Service '{options.ServiceName}' installed, running as {account ?? "LocalSystem"}.");
+
+            if (account != null && OperatingSystem.IsWindows())
+            {
+                GrantServiceAccess(account, Path.GetFullPath(options.ConfigFilePath), dataDirectory);
+            }
             Console.WriteLine();
 
             // Start the service if its start type is auto
@@ -126,6 +143,29 @@ class Program
             Console.Error.WriteLine("Run this program as Administrator.");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// Let the service account read its config and write its data folder.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void GrantServiceAccess(string account, string configFile, string? dataDirectory)
+    {
+        FolderPermissions.GrantRead(configFile, account);
+        Console.WriteLine($"Granted {account} read access to {configFile}");
+
+        if (dataDirectory != null)
+        {
+            FolderPermissions.GrantModify(dataDirectory, account);
+            Console.WriteLine($"Granted {account} write access to {dataDirectory}");
+        }
+        else
+        {
+            Console.WriteLine("Warning: no --dir given. Redis will save into the 'dir' set in redis.conf;");
+            Console.WriteLine($"make sure {account} can write there, or reinstall with --dir.");
+        }
+
+        Console.WriteLine($"If redis.conf sets a logfile, {account} also needs write access to its folder.");
     }
 
     private static int UninstallService(UninstallCommand cmd)
@@ -316,6 +356,11 @@ public class RedisBackgroundService : BackgroundService
 
     private void OnProcessExited(object? sender, ProcessExitedEventArgs e)
     {
-        _logger.LogWarning("Redis process exited unexpectedly (exit code: {ExitCode})", e.ExitCode);
+        // Redis died while the service was meant to be running. End the
+        // service process with a failure code so Windows marks the service as
+        // failed and its recovery settings restart it, instead of showing
+        // "Running" with no Redis behind it.
+        _logger.LogError("Redis process exited unexpectedly (exit code: {ExitCode}); stopping the service so Windows can restart it", e.ExitCode);
+        Environment.Exit(1);
     }
 }
