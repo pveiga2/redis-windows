@@ -29,6 +29,9 @@ param(
     [string]$Workspace = '',
     [switch]$Guide,
     [switch]$CompareRelease,
+    # Skip RedisService.exe (and so the with-Service package), e.g. when the
+    # .NET SDK from global.json isn't installed.
+    [switch]$NoService,
     [string]$Repo = 'pveiga2/redis-windows'
 )
 
@@ -84,12 +87,15 @@ $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $Workspace '_cache\nuget-plugins'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
-$publish = Join-Path $work 'publish'
-Push-Location $repoRoot
-try {
-    Invoke-Native { dotnet --version } 'dotnet --version (is the SDK in global.json installed?)'
-    Invoke-Native { dotnet publish -c Release -r win-x64 --sc -o $publish } 'dotnet publish'
-} finally { Pop-Location }
+$publish = ''
+if (-not $NoService) {
+    $publish = Join-Path $work 'publish'
+    Push-Location $repoRoot
+    try {
+        Invoke-Native { dotnet --version } 'dotnet --version (is the SDK in global.json installed? -NoService skips it)'
+        Invoke-Native { dotnet publish -c Release -r win-x64 --sc -o $publish } 'dotnet publish'
+    } finally { Pop-Location }
+}
 
 # 3. Redis in the pinned MSYS2 environment.
 & (Join-Path $PSScriptRoot 'build-msys2.ps1') -Root $msysRoot -Cache $cache -Version $Version `
@@ -99,19 +105,21 @@ try {
 Push-Location $work
 try {
     $sums = @()
-    foreach ($zip in "$dist-msys2.zip", "$dist-msys2-with-Service.zip") { $sums += "$(Get-Sha256 $zip)  $zip" }
-    foreach ($folder in "$dist-msys2", "$dist-msys2-with-Service") {
+    $packages = if ($NoService) { @("$dist-msys2") } else { @("$dist-msys2", "$dist-msys2-with-Service") }
+    foreach ($folder in $packages) { $sums += "$(Get-Sha256 "$folder.zip")  $folder.zip" }
+    foreach ($folder in $packages) {
         Get-ChildItem ".\$folder" -File | Where-Object { $_.Extension -in '.exe', '.dll' } | Sort-Object Name |
             ForEach-Object { $sums += "$(Get-Sha256 $_.FullName)  $folder/$($_.Name)" }
     }
     [IO.File]::WriteAllText((Join-Path $work 'SHA256SUMS'), ($sums -join "`n") + "`n")
-    $report = @("Redis $Version local build", "toolchain.lock sha256 $(Get-Sha256 $lockPath)", "dotnet $(& dotnet --version)", '', 'pacman -Q:')
+    $report = @("Redis $Version local build", "toolchain.lock sha256 $(Get-Sha256 $lockPath)", '', 'pacman -Q:')
     $report += & (Join-Path $msysRoot 'usr\bin\pacman.exe') -Q
     [IO.File]::WriteAllLines((Join-Path $work 'toolchain-report.txt'), $report)
 } finally { Pop-Location }
 Write-Host "Packages and SHA256SUMS in $work"
 
 $python = $null
+if ($Guide -and $NoService) { throw '-Guide needs the with-Service package; drop -NoService' }
 if ($Guide -or $CompareRelease) {
     $python = & (Join-Path $PSScriptRoot 'python-env.ps1') -Dir (Join-Path $Workspace 'toolchain\python') -Cache $cache
 }
@@ -137,12 +145,13 @@ if ($Guide) {
 if ($CompareRelease) {
     $releaseDir = Join-Path $downloads "release-$Version"
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-    $zip = Join-Path $releaseDir "$dist-msys2-with-Service.zip"
+    $package = if ($NoService) { "$dist-msys2" } else { "$dist-msys2-with-Service" }
+    $zip = Join-Path $releaseDir "$package.zip"
     if (-not (Test-Path -LiteralPath $zip)) {
-        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$Version/$dist-msys2-with-Service.zip" -OutFile $zip
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$Version/$package.zip" -OutFile $zip
     }
     $ErrorActionPreference = 'Continue'
-    & $python -I (Join-Path $PSScriptRoot 'compare-builds.py') $zip (Join-Path $work "$dist-msys2-with-Service")
+    & $python -I (Join-Path $PSScriptRoot 'compare-builds.py') $zip (Join-Path $work $package)
     $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -ne 0) { Write-Warning 'Code differs from the release (see above)' }
 }
