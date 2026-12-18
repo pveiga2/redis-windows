@@ -58,14 +58,29 @@ jobs:
 
       - name: Run test suite
         run: |
+          # runtest calls `ps -o`. MSYS2's own ps has no -o; procps-ng
+          # installs the full ps as procps.exe, so put it first on PATH.
+          mkdir -p "$HOME/procps-bin"
+          cp /usr/bin/procps.exe "$HOME/procps-bin/ps.exe"
+          export PATH="$HOME/procps-bin:$PATH"
+          ps -o pid= -p $$
           cd redis-src
           # Test failures don't stop this step; the compare job judges them.
+          # unit/acl hangs on MSYS2 at every optimisation level (-O0 too),
+          # so it is skipped in both runs; it says nothing about -O2.
           # Plain runtest; module API tests live in runtest-moduleapi and
           # need the test modules, which the release build doesn't build.
-          ./runtest --clients 4 --timeout 1200 2>&1 \
+          ./runtest --clients 4 --timeout 1200 --skipunit unit/acl 2>&1 \
             | sed 's/\x1b\[[0-9;]*m//g' | tee ../test-output.txt || true
           grep -E '^\[(err|exception)\]' ../test-output.txt | sed 's/ in [^ ]*$//' | sort -u > ../failures.txt || true
           grep -E '^\[ok\]' ../test-output.txt | wc -l > ../ok-count.txt
+          # runtest prints one of these only when every unit has run.
+          if grep -qE 'All tests passed|The following tests failed' ../test-output.txt; then
+            echo yes > ../completed.txt
+          else
+            echo no > ../completed.txt
+          fi
+          echo "Suite completed: $(cat ../completed.txt)"
           echo "Passed: $(cat ../ok-count.txt)  Failed: $(wc -l < ../failures.txt)"
           cat ../failures.txt
 
@@ -77,6 +92,7 @@ jobs:
             test-output.txt
             failures.txt
             ok-count.txt
+            completed.txt
 
   compare:
     needs: test
@@ -88,10 +104,12 @@ jobs:
           for o in O0 O2; do
             echo "-$o: $(cat test-results-$o/ok-count.txt) passed, $(wc -l < test-results-$o/failures.txt) failed"
           done
-          if [ "$(cat test-results-O2/ok-count.txt)" -lt 100 ]; then
-            echo "The -O2 test run did not get far enough to judge." >&2
-            exit 1
-          fi
+          for o in O0 O2; do
+            if [ "$(cat test-results-$o/completed.txt)" != yes ]; then
+              echo "The -$o test run stopped before the end of the suite." >&2
+              exit 1
+            fi
+          done
           comm -13 test-results-O0/failures.txt test-results-O2/failures.txt > new-failures.txt
           if [ -s new-failures.txt ]; then
             echo "Failures only with -O2:"
