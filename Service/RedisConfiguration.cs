@@ -53,23 +53,15 @@ public class RedisConfiguration
         if (colonIndex > 0)
         {
             var drive = path[..colonIndex].ToLower();
-            // MSYS2 mounts drives at /c/..., Cygwin at /cygdrive/c/...
-            var prefix = IsMsys2Runtime() ? $"/{drive}" : $"/cygdrive/{drive}";
+            // Both the Cygwin and MSYS2 runtimes accept /cygdrive/<drive>/...
+            // The MSYS2 short form /<drive>/... needs MSYS2's fstab, which is
+            // not shipped with the binaries, so it does not work here.
             return path
                 .Remove(0, colonIndex + 1)
-                .Insert(0, prefix)
+                .Insert(0, $"/cygdrive/{drive}")
                 .Replace('\\', '/');
         }
         return path.Replace('\\', '/');
-    }
-
-    /// <summary>
-    /// True when the redis binaries next to this executable were built with
-    /// MSYS2 (they ship msys-2.0.dll) rather than Cygwin (cygwin1.dll).
-    /// </summary>
-    private static bool IsMsys2Runtime()
-    {
-        return File.Exists(Path.Combine(AppContext.BaseDirectory, "msys-2.0.dll"));
     }
 
     /// <summary>

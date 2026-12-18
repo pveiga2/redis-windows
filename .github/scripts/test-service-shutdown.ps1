@@ -66,7 +66,7 @@ catch {
     # Redis writes its own errors to stdout, so re-run redis-server directly
     # with both path styles to show why it would not start.
     $drive = $conf.Substring(0, 1).ToLower()
-    $rest = $conf.Substring(2).Replace('\\', '/')
+    $rest = $conf.Substring(2).Replace('\', '/')
     foreach ($confPath in @("/$drive$rest", "/cygdrive/$drive$rest")) {
         Write-Output "--- redis-server $confPath ---"
         $p = Start-Process -FilePath (Join-Path $Dist 'redis-server.exe') -ArgumentList "`"$confPath`" --port $port" `
