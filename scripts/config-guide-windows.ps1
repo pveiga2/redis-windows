@@ -24,6 +24,10 @@ $generator = Join-Path $PSScriptRoot '..\tools\config-guide\configguide.py'
 $openssl = Join-Path $MsysRoot 'usr\bin\openssl.exe'
 if (-not (Test-Path -LiteralPath $openssl)) { throw "No openssl in $MsysRoot (it is in toolchain.lock; run msys2-env.ps1)" }
 
+# Test the servers as a Windows service or a plain console starts them: without
+# the MSYS2 shell's variables (MSYSTEM changes what Redis reports as its OS).
+foreach ($name in 'MSYSTEM', 'MSYS2_PATH_TYPE', 'CHERE_INVOKING') { Remove-Item -ErrorAction SilentlyContinue "env:$name" }
+
 function Invoke-Generator([string[]]$arguments) {
     & $Python -I $generator @arguments
     if ($LASTEXITCODE -ne 0) { throw "configguide.py $($arguments[0]) failed ($LASTEXITCODE)" }
