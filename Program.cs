@@ -75,6 +75,9 @@ class Program
         if (!string.IsNullOrEmpty(options.LogLevel))
             serviceArgs.Add($"--loglevel {options.LogLevel}");
 
+        if (options.ShutdownTimeoutSeconds.HasValue)
+            serviceArgs.Add($"--shutdown-timeout {options.ShutdownTimeoutSeconds.Value}");
+
         // 构建完整的二进制路径
         var binaryPath = $"\"{exePath}\" {string.Join(" ", serviceArgs)}";
 
@@ -160,7 +163,10 @@ class Program
             ConfigFilePath = options.ConfigFilePath,
             Port = options.Port,
             DataDirectory = options.DataDirectory,
-            LogLevel = options.LogLevel
+            LogLevel = options.LogLevel,
+            GracefulShutdownTimeoutMs = options.ShutdownTimeoutSeconds is int seconds
+                ? seconds * 1000
+                : RedisConfiguration.DefaultGracefulShutdownTimeoutMs
         };
 
         if (options.Foreground)
@@ -238,6 +244,11 @@ class Program
             })
             .ConfigureServices((context, services) =>
             {
+                // The host cancels StopAsync after ShutdownTimeout (30 s by
+                // default), which would force-kill Redis mid-save. Give it the
+                // full graceful timeout plus a margin.
+                services.Configure<HostOptions>(o =>
+                    o.ShutdownTimeout = TimeSpan.FromMilliseconds(config.GracefulShutdownTimeoutMs) + TimeSpan.FromSeconds(15));
                 services.AddSingleton(config);
                 services.AddSingleton<RedisProcessManager>();
                 services.AddHostedService<RedisBackgroundService>();

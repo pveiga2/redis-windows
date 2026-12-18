@@ -1,0 +1,29 @@
+name: PR Build
+
+# Builds and tests both variants on every pull request, without publishing
+# a release.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      redis_version: ${{ steps.read.outputs.redis_version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: echo "redis_version=$(tr -d '[:space:]' < .github/redis_latest_version.txt)" >> "$GITHUB_OUTPUT"
+
+  build-redis:
+    needs: version
+    uses: ./.github/workflows/build-redis.yml
+    with:
+      release_version: ${{ needs.version.outputs.redis_version }}
+      publish_release: false
+    secrets: inherit

@@ -13,6 +13,9 @@ public class RedisProcessManager : IDisposable
     private readonly ILogger<RedisProcessManager>? _logger;
     private readonly SemaphoreSlim _startLock = new(1, 1);
     private bool _disposed;
+    private volatile bool _stopping;
+    private Task<string>? _cliStdout;
+    private Task<string>? _cliStderr;
 
     /// <summary>
     /// 进程退出事件
@@ -48,6 +51,8 @@ public class RedisProcessManager : IDisposable
                 _logger?.LogWarning("Redis 进程已在运行中");
                 return true;
             }
+
+            _stopping = false;
 
             var basePath = AppContext.BaseDirectory;
             var redisServerPath = Path.Combine(basePath, "redis-server.exe");
@@ -107,94 +112,128 @@ public class RedisProcessManager : IDisposable
     }
 
     /// <summary>
-    /// 停止 Redis 进程
+    /// Stops Redis: asks it to SHUTDOWN (which saves according to redis.conf),
+    /// waits up to GracefulShutdownTimeoutMs for it to exit, and only then
+    /// force-kills it. A force-kill loses writes made since the last save.
     /// </summary>
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
-        if (_redisProcess == null || _redisProcess.HasExited)
+        var process = _redisProcess;
+        if (process == null || process.HasExited)
         {
-            _logger?.LogDebug("Redis 进程未运行");
+            _logger?.LogDebug("Redis process is not running");
             return;
         }
 
-        _logger?.LogInformation("正在停止 Redis 进程...");
+        _stopping = true;
+        _logger?.LogInformation("Stopping Redis (graceful timeout {TimeoutMs} ms)...", _config.GracefulShutdownTimeoutMs);
 
-        // 尝试优雅关闭
-        await TryGracefulShutdownAsync(cancellationToken);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(_config.GracefulShutdownTimeoutMs);
 
-        // 使用优化的异步等待
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(_config.GracefulShutdownTimeoutMs);
+        var exited = WaitForExitAsync(process, deadline.Token);
+        using var cli = StartShutdownCli();
 
         try
         {
-            await WaitForExitAsync(_redisProcess, cts.Token);
-            _logger?.LogInformation("Redis 进程已优雅关闭");
+            await exited;
+            _logger?.LogInformation("Redis exited gracefully");
         }
         catch (OperationCanceledException)
         {
-            _logger?.LogWarning("优雅关闭超时，强制终止进程");
+            _logger?.LogError("Redis did not exit within {TimeoutMs} ms; force-killing it. Unsaved writes are lost.", _config.GracefulShutdownTimeoutMs);
             try
             {
-                _redisProcess.Kill(entireProcessTree: true);
+                process.Kill(entireProcessTree: true);
             }
             catch (Exception ex)
             {
-                _logger?.LogError(ex, "强制终止进程失败");
+                _logger?.LogError(ex, "Failed to kill the Redis process");
             }
+        }
+        finally
+        {
+            await LogCliResultAsync(cli);
         }
 
         CleanupProcess();
     }
 
     /// <summary>
-    /// 尝试通过 redis-cli 优雅关闭
+    /// Starts "redis-cli -h host -p port SHUTDOWN". The password from
+    /// requirepass is passed through the REDISCLI_AUTH environment variable so
+    /// it never appears on a command line.
     /// </summary>
-    private async Task TryGracefulShutdownAsync(CancellationToken cancellationToken)
+    private Process? StartShutdownCli()
     {
-        var basePath = AppContext.BaseDirectory;
-        var redisCliPath = Path.Combine(basePath, "redis-cli.exe");
-
+        var redisCliPath = Path.Combine(AppContext.BaseDirectory, "redis-cli.exe");
         if (!File.Exists(redisCliPath))
         {
-            _logger?.LogWarning("找不到 redis-cli.exe，跳过优雅关闭");
-            return;
+            _logger?.LogWarning("redis-cli.exe not found; cannot send SHUTDOWN");
+            return null;
         }
-
-        // 构建完整的 redis-cli 参数（包含配置文件路径和 dir 参数）
-        // 这样 redis-cli 就能找到正确的数据目录进行保存
-        var args = _config.BuildCliShutdownArguments();
-        _logger?.LogDebug("执行 redis-cli {Args}", args);
 
         try
         {
-            using var cli = Process.Start(new ProcessStartInfo(redisCliPath, args)
+            var connection = RedisConnectionSettings.FromConfigFile(Path.GetFullPath(_config.ConfigFilePath));
+            var args = _config.BuildCliShutdownArguments(connection);
+            _logger?.LogInformation("Sending: redis-cli {Args}", args);
+
+            var startInfo = new ProcessStartInfo(redisCliPath, args)
             {
-                WorkingDirectory = basePath,
+                WorkingDirectory = AppContext.BaseDirectory,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
-            });
+            };
+            startInfo.Environment.Remove("REDISCLI_AUTH");
+            if (!string.IsNullOrEmpty(connection.Password))
+                startInfo.Environment["REDISCLI_AUTH"] = connection.Password;
 
+            var cli = Process.Start(startInfo);
             if (cli != null)
             {
-                // 设置超时，避免无限等待
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                cts.CancelAfter(TimeSpan.FromSeconds(10));
-
-                await cli.WaitForExitAsync(cts.Token);
-                _logger?.LogDebug("已发送 SHUTDOWN 命令，退出码: {ExitCode}", cli.ExitCode);
+                _cliStdout = cli.StandardOutput.ReadToEndAsync();
+                _cliStderr = cli.StandardError.ReadToEndAsync();
             }
-        }
-        catch (OperationCanceledException)
-        {
-            _logger?.LogWarning("redis-cli SHUTDOWN 命令超时");
+            return cli;
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "发送 SHUTDOWN 命令失败");
+            _logger?.LogWarning(ex, "Failed to start redis-cli SHUTDOWN");
+            return null;
         }
+    }
+
+    /// <summary>
+    /// Logs what redis-cli printed (for example an auth error, or Redis
+    /// refusing to shut down because the save failed).
+    /// </summary>
+    private async Task LogCliResultAsync(Process? cli)
+    {
+        if (cli == null)
+            return;
+
+        try
+        {
+            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await cli.WaitForExitAsync(wait.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { cli.Kill(); } catch { }
+            _logger?.LogWarning("redis-cli SHUTDOWN did not finish");
+            return;
+        }
+
+        var stdout = _cliStdout != null ? await _cliStdout : "";
+        var stderr = _cliStderr != null ? await _cliStderr : "";
+        var output = (stdout + stderr).Trim();
+        if (output.Length > 0)
+            _logger?.LogWarning("redis-cli SHUTDOWN output (exit code {ExitCode}): {Output}", cli.ExitCode, output);
+        else
+            _logger?.LogDebug("redis-cli SHUTDOWN exit code {ExitCode}", cli.ExitCode);
     }
 
     /// <summary>
@@ -236,7 +275,10 @@ public class RedisProcessManager : IDisposable
     {
         var process = sender as Process;
         var exitCode = process?.ExitCode ?? -1;
-        _logger?.LogWarning("Redis 进程意外退出，退出码: {ExitCode}", exitCode);
+        if (_stopping)
+            _logger?.LogInformation("Redis 进程已退出，退出码: {ExitCode}", exitCode);
+        else
+            _logger?.LogWarning("Redis 进程意外退出，退出码: {ExitCode}", exitCode);
 
         ProcessExited?.Invoke(this, new ProcessExitedEventArgs(exitCode, process?.StartTime ?? DateTime.MinValue, DateTime.Now));
 

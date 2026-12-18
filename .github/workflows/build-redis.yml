@@ -157,6 +157,10 @@ jobs:
             Stop-Process -Name "redis-server" -ErrorAction SilentlyContinue
           }
 
+      - name: Test service shutdown persistence with MSYS2
+        timeout-minutes: 10
+        run: ./.github/scripts/test-service-shutdown.ps1 -Dist ".\${{ env.REDIS_DIST }}-msys2-with-Service"
+
       - name: Calculate hash values for MSYS2 builds
         run: |
           'MSYS2 Builds Hashes' | Out-File hashes-msys2.txt
@@ -251,6 +255,10 @@ jobs:
           finally {
             Stop-Process -Name "redis-server" -ErrorAction SilentlyContinue
           }
+
+      - name: Test service shutdown persistence with Cygwin
+        timeout-minutes: 10
+        run: ./.github/scripts/test-service-shutdown.ps1 -Dist ".\${{ env.REDIS_DIST }}-cygwin-with-Service"
 
       - name: Calculate hash values for Cygwin builds
         run: |

@@ -139,6 +139,14 @@ public static class CommandLineParser
                     }
                     break;
 
+                case "--shutdown-timeout":
+                    if (i + 1 < args.Length && int.TryParse(args[i + 1], out var seconds) && seconds > 0)
+                    {
+                        options.ShutdownTimeoutSeconds = seconds;
+                        i++;
+                    }
+                    break;
+
                 case "-f":
                 case "--foreground":
                     options.Foreground = true;
@@ -172,6 +180,7 @@ RedisService - Redis Windows Service Wrapper
   --port <PORT>            覆盖 Redis 端口
   --dir <DIRECTORY>        覆盖 Redis 数据目录
   --loglevel <LEVEL>       日志级别 (debug, verbose, notice, warning)
+  --shutdown-timeout <SEC> 停止时等待 Redis 保存并退出的秒数 (默认: 60)
   -f, --foreground         前台运行模式
   --service-name <NAME>    服务名称 (默认: Redis)
   --display-name <NAME>    服务显示名称
