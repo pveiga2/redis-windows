@@ -128,7 +128,10 @@ jobs:
           # Build Redis core only. The official release tarball bundles the
           # Redis 8 modules (RedisJSON, RediSearch, ...), which don't build on
           # MSYS2; "core" skips them (GitHub's source archive never had them).
-          make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts" -j$(nproc) build core
+          # FD_SETSIZE=4096: Redis uses select() here, and MSYS2's default
+          # FD_SETSIZE of 1024 is below maxclients (3168); a client fd past it
+          # overwrote memory and crashed the server at ~1,140 connections.
+          make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096" -j$(nproc) build core
 
           # Create basic package (without service)
           cd $workspace
@@ -182,6 +185,10 @@ jobs:
           finally {
             Stop-Process -Name "redis-server" -ErrorAction SilentlyContinue
           }
+
+      - name: Test many concurrent clients
+        timeout-minutes: 10
+        run: python -I .github/scripts/test-many-clients.py ".\${{ env.REDIS_DIST }}-msys2-with-Service" 2000
 
       - name: Test Windows service (account, shutdown save, crash restart)
         timeout-minutes: 10
@@ -290,7 +297,7 @@ jobs:
             '- Compiler flags: -O2 without LTO, TLS enabled. Redis core only (no bundled modules).'
             '- Built and tested on a GitHub-hosted Windows runner, with every action pinned to a commit and no build caches.'
             '- `RedisService.exe` (with-Service zip) runs Redis as a Windows service under a low-privilege account, saves on stop, restarts Redis after a crash.'
-            '- CI tests before publishing: SET/GET, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service.'
+            '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service.'
             ''
             '## SHA-256 hashes'
             ''
