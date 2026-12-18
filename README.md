@@ -77,15 +77,100 @@ Options:
   --dir <DIRECTORY>        Data directory
   --loglevel <LEVEL>       Log level (debug/verbose/notice/warning)
   --shutdown-timeout <SEC> Seconds to wait for Redis to save and exit on stop (default: 60)
+  --log-dir <DIRECTORY>    Write log files there (see "Log files" below)
+  --log-mode <MODE>        append, reset, roll, roll-by-size or none (default: roll-by-size)
+  --log-size <KB>          Size at which roll-by-size starts a new file (default: 10240)
+  --log-keep <N>           Rolled files to keep (default: 8)
+  --log-name <NAME>        Log file name prefix (default: the service name)
   -f, --foreground         Run in foreground
   --service-name <NAME>    Service name (default: Redis)
-  --start-mode <MODE>      Startup type (auto/manual)
+  --display-name <NAME>    Service display name
+  --description <TEXT>     Service description
+  --start-mode <MODE>      Startup type: auto, delayed-auto, manual, disabled (default: auto)
+  --restart-delays <S,..>  Seconds before each restart after a failure; the last one
+                           repeats (default: 5,10,30; none to turn restarts off)
   --account <NAME>         Service account (default: NT SERVICE\<service name>;
+                           LocalService or NetworkService for the built-in accounts;
                            LocalSystem for the old, fully privileged behaviour)
   --password <PASSWORD>    Password for --account, only for a regular user
   -h, --help               Show help
   -v, --version            Show version
 ```
+
+## Service Settings
+
+### Start type
+
+`--start-mode delayed-auto` installs the service as "Automatic (Delayed Start)": Windows starts it shortly after the other automatic services. `auto`, `manual` and `disabled` are also accepted. `install` starts an `auto` or `delayed-auto` service right away.
+
+### Restart after a failure
+
+If redis-server exits while the service should be running, the service stops with an error and Windows restarts it. The default delays are 5 s, 10 s, then 30 s for every later failure; the failure count resets after a day. Change them with `--restart-delays`, e.g. `--restart-delays 120,300` restarts after 2 minutes, then every 5 minutes.
+
+### Service account and folder access
+
+By default the service runs as its own low-privilege virtual account, `NT SERVICE\<service name>`. `install` gives that account (or the one set with `--account`) read access to the config file and write access to:
+
+- the data folder: `--dir`, or `dir` from redis.conf;
+- the folder of redis.conf's `logfile`;
+- `--log-dir`.
+
+Relative paths in redis.conf are resolved the way Redis resolves them: `dir` against the program folder (the service's working directory) and `logfile` against `dir`. Write access to the program folder itself is never granted, so keep data and logs in other folders.
+
+### Log files
+
+With `--log-dir`, the service writes three files there, named like WinSW's:
+
+| File | Content |
+|------|---------|
+| `<name>.wrapper.log` | The service's own messages: starts, stops, crashes, restarts |
+| `<name>.out.log` | Redis standard output |
+| `<name>.err.log` | Redis standard error (also sent to the Windows event log) |
+
+`<name>` is the service name unless `--log-name` is given. Redis writes its main log to the `logfile` set in redis.conf; the `.out.log` file only gets output when `logfile` is empty, or messages printed before Redis opens its logfile.
+
+`--log-mode` decides what happens to `.out.log` and `.err.log`:
+
+| Mode | Behaviour |
+|------|-----------|
+| `roll-by-size` (default) | Start a new file at `--log-size` KB, keeping `--log-keep` old ones (`<name>.0.out.log` is the newest) |
+| `roll` | At each start, rename the previous files to `*.log.old` and start new ones |
+| `append` | Always append (files grow without limit) |
+| `reset` | Truncate the files at each start |
+| `none` | Discard Redis output |
+
+The wrapper log always appends and is rolled by size with the same `--log-size` and `--log-keep`, so it never grows without limit. Warnings and errors also go to the Windows Application event log.
+
+### Replacing WinSW
+
+RedisService covers the WinSW settings a typical Redis service uses. To move a WinSW service over, stop and uninstall it with WinSW (`<wrapper>.exe stop` and `<wrapper>.exe uninstall`), then install RedisService from the folder that holds redis-server.exe:
+
+| WinSW XML | RedisService install option |
+|-----------|-----------------------------|
+| `<id>`, `<name>`, `<description>` | `--service-name`, `--display-name`, `--description` |
+| `<executable>redis-server.exe</executable>` | not needed: RedisService starts redis-server.exe from its own folder |
+| `<startargument>redis.conf</startargument>` | `-c redis.conf` |
+| `<workingdirectory>%BASE%</workingdirectory>` | always the program folder |
+| `<serviceaccount>` `NT AUTHORITY\LocalService` | `--account LocalService` (or leave it out for the more isolated virtual account) |
+| `<startmode>Automatic</startmode>` + `<delayedAutoStart>true</delayedAutoStart>` | `--start-mode delayed-auto` |
+| `<onfailure action="restart" delay="2 min"/>` `<onfailure action="restart" delay="5 min"/>` | `--restart-delays 120,300` |
+| `<resetfailure>` (default 1 day) | fixed at 1 day |
+| `<stoptimeout>` (default 15 s, then kill) | `--shutdown-timeout` (default 60 s). RedisService sends `SHUTDOWN` with redis-cli so Redis saves before it exits; SHUTDOWN must not be renamed away in redis.conf |
+| `<logpath>`, `<logmode>`, `<sizeThreshold>`, `<keepFiles>` | `--log-dir`, `--log-mode`, `--log-size`, `--log-keep` |
+| `<priority>normal`, `<hidewindow>true`, `<interactive>false` | always so |
+
+For example, for a WinSW service with id `redis`, LocalService, delayed start, restarts after 2 and 5 minutes and `roll` logs in `..\logs`:
+
+```cmd
+cd C:\redis\bin
+RedisService.exe install --service-name redis --display-name redis -c redis.conf ^
+  --account LocalService --start-mode delayed-auto --restart-delays 120,300 ^
+  --log-dir ..\logs --log-mode roll
+```
+
+WinSW names its log files after the wrapper executable (`myservice.out.log` for `myservice.exe`), RedisService after the service name. Add `--log-name myservice` to keep the old file names for tools that watch them.
+
+WinSW's `roll-by-time` and `roll-by-size-time` log modes, `<env>`, `<depend>`, `<download>` and extensions are not supported.
 
 ## Cross-Partition/Directories
 

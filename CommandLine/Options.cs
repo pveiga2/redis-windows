@@ -1,3 +1,5 @@
+using RedisService.Logging;
+
 namespace RedisService.CommandLine;
 
 /// <summary>
@@ -86,6 +88,33 @@ public class RunOptions
     public int? ShutdownTimeoutSeconds { get; set; }
 
     /// <summary>
+    /// Folder for the wrapper log and Redis's stdout/stderr log files. Null
+    /// means no log files.
+    /// </summary>
+    public string? LogDirectory { get; set; }
+
+    /// <summary>
+    /// What to do with the stdout/stderr log files: append, reset, roll,
+    /// roll-by-size (default) or none.
+    /// </summary>
+    public LogFileMode? LogMode { get; set; }
+
+    /// <summary>
+    /// Size threshold in KB for roll-by-size (and for the wrapper log).
+    /// </summary>
+    public int? LogSizeKB { get; set; }
+
+    /// <summary>
+    /// Number of rolled log files to keep.
+    /// </summary>
+    public int? LogKeepFiles { get; set; }
+
+    /// <summary>
+    /// Log file name prefix (default: the service name).
+    /// </summary>
+    public string? LogName { get; set; }
+
+    /// <summary>
     /// Run in the foreground
     /// </summary>
     public bool Foreground { get; set; }
@@ -130,9 +159,16 @@ public class InstallOptions : RunOptions
     public string? Description { get; set; }
 
     /// <summary>
-    /// Start type: auto, manual, disabled
+    /// Start type: auto, delayed-auto, manual, disabled
     /// </summary>
     public string StartMode { get; set; } = "auto";
+
+    /// <summary>
+    /// Seconds Windows waits before each restart after a failure; the last
+    /// delay is reused for later failures. Null means the default (5, 10, 30);
+    /// empty means Windows does not restart the service.
+    /// </summary>
+    public int[]? RestartDelaysSeconds { get; set; }
 
     /// <summary>
     /// Account the service runs as. Null means the service's own virtual

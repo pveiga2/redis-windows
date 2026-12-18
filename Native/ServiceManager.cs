@@ -79,6 +79,18 @@ public static class ServiceManager
         uint dwInfoLevel,
         ref SERVICE_FAILURE_ACTIONS_FLAG lpInfo);
 
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ChangeServiceConfig2(
+        IntPtr hService,
+        uint dwInfoLevel,
+        ref SERVICE_DELAYED_AUTO_START_INFO lpInfo);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SERVICE_DELAYED_AUTO_START_INFO
+    {
+        public int fDelayedAutostart;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SERVICE_DESCRIPTION
     {
@@ -151,6 +163,7 @@ public static class ServiceManager
     // ChangeServiceConfig2 info levels
     private const uint SERVICE_CONFIG_DESCRIPTION = 1;
     private const uint SERVICE_CONFIG_FAILURE_ACTIONS = 2;
+    private const uint SERVICE_CONFIG_DELAYED_AUTO_START_INFO = 3;
     private const uint SERVICE_CONFIG_FAILURE_ACTIONS_FLAG = 4;
 
     // Recovery action types
@@ -164,8 +177,17 @@ public static class ServiceManager
     #endregion
 
     /// <summary>
+    /// Restart delays used when none are given: 5 s, 10 s, then 30 s for
+    /// every later failure.
+    /// </summary>
+    public static readonly int[] DefaultRestartDelaysSeconds = [5, 10, 30];
+
+    /// <summary>
     /// Install a Windows service
     /// </summary>
+    /// <param name="startMode">auto, delayed-auto, manual or disabled.</param>
+    /// <param name="restartDelaysSeconds">Delays before each restart after a
+    /// failure (the last one repeats); null for the defaults, empty for none.</param>
     public static void InstallService(
         string serviceName,
         string binaryPath,
@@ -173,7 +195,8 @@ public static class ServiceManager
         string? description = null,
         string startMode = "auto",
         string? account = null,
-        string? password = null)
+        string? password = null,
+        IReadOnlyList<int>? restartDelaysSeconds = null)
     {
         var scManager = OpenSCManager(null, null, SC_MANAGER_ALL_ACCESS);
         if (scManager == IntPtr.Zero)
@@ -185,10 +208,10 @@ public static class ServiceManager
         {
             var startType = startMode.ToLowerInvariant() switch
             {
-                "auto" => SERVICE_AUTO_START,
+                "auto" or "delayed-auto" => SERVICE_AUTO_START,
                 "manual" => SERVICE_DEMAND_START,
                 "disabled" => SERVICE_DISABLED,
-                _ => SERVICE_AUTO_START
+                _ => throw new ArgumentException($"Unknown start mode '{startMode}'")
             };
 
             var service = CreateService(
@@ -224,7 +247,16 @@ public static class ServiceManager
                     SetServiceDescription(service, description);
                 }
 
-                SetRestartOnFailure(service);
+                if (startMode.Equals("delayed-auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    SetDelayedAutoStart(service);
+                }
+
+                var delays = restartDelaysSeconds ?? DefaultRestartDelaysSeconds;
+                if (delays.Count > 0)
+                {
+                    SetRestartOnFailure(service, delays);
+                }
             }
             finally
             {
@@ -367,19 +399,29 @@ public static class ServiceManager
     }
 
     /// <summary>
-    /// Configure recovery: restart the service 5 s, 10 s and 30 s after a
-    /// failure, resetting the failure count after a day without failures.
-    /// Also treat a stop with a non-zero exit code as a failure, which is how
-    /// the wrapper reports that Redis died.
+    /// Start the service shortly after the other automatic services
+    /// ("Automatic (Delayed Start)" in services.msc).
     /// </summary>
-    private static void SetRestartOnFailure(IntPtr service)
+    private static void SetDelayedAutoStart(IntPtr service)
     {
-        var actions = new[]
+        var info = new SERVICE_DELAYED_AUTO_START_INFO { fDelayedAutostart = 1 };
+        if (!ChangeServiceConfig2(service, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, ref info))
         {
-            new SC_ACTION { Type = SC_ACTION_RESTART, Delay = 5_000 },
-            new SC_ACTION { Type = SC_ACTION_RESTART, Delay = 10_000 },
-            new SC_ACTION { Type = SC_ACTION_RESTART, Delay = 30_000 },
-        };
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Failed to set delayed auto-start");
+        }
+    }
+
+    /// <summary>
+    /// Configure recovery: restart the service after each given delay (Windows
+    /// repeats the last action for later failures), resetting the failure
+    /// count after a day without failures. Also treat a stop with a non-zero
+    /// exit code as a failure, which is how the wrapper reports that Redis died.
+    /// </summary>
+    private static void SetRestartOnFailure(IntPtr service, IReadOnlyList<int> delaysSeconds)
+    {
+        var actions = delaysSeconds
+            .Select(seconds => new SC_ACTION { Type = SC_ACTION_RESTART, Delay = checked((uint)seconds * 1000) })
+            .ToArray();
 
         var size = Marshal.SizeOf<SC_ACTION>();
         var buffer = Marshal.AllocHGlobal(size * actions.Length);

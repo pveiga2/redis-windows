@@ -1,4 +1,5 @@
 using System.Text;
+using RedisService.Logging;
 
 namespace RedisService.Service;
 
@@ -37,6 +38,11 @@ public class RedisConfiguration
     public const int DefaultGracefulShutdownTimeoutMs = 60_000;
 
     /// <summary>
+    /// Log file settings, or null to log only to the event log / console.
+    /// </summary>
+    public LogSettings? Log { get; init; }
+
+    /// <summary>
     /// Process start timeout (milliseconds)
     /// </summary>
     public int ProcessStartTimeoutMs { get; init; } = 3000;
@@ -62,6 +68,33 @@ public class RedisConfiguration
                 .Replace('\\', '/');
         }
         return path.Replace('\\', '/');
+    }
+
+    /// <summary>
+    /// Turns a path written in redis.conf into a Windows path. Relative paths
+    /// are resolved against <paramref name="relativeTo"/> (Redis resolves them
+    /// against its working directory). Returns null for MSYS2/Cygwin paths
+    /// outside /cygdrive, which have no fixed Windows location.
+    /// </summary>
+    public static string? FromRedisPath(string redisPath, string relativeTo)
+    {
+        var path = redisPath.Trim();
+        if (path.Length == 0)
+            return null;
+
+        if (path.StartsWith("/cygdrive/", StringComparison.OrdinalIgnoreCase) && path.Length >= 11
+            && char.IsAsciiLetter(path[10]) && (path.Length == 11 || path[11] == '/'))
+        {
+            return Path.GetFullPath($"{char.ToUpperInvariant(path[10])}:\\{path[Math.Min(path.Length, 12)..].Replace('/', '\\')}");
+        }
+
+        if (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':')
+            return Path.GetFullPath(path.Replace('/', '\\'));
+
+        if (path[0] == '/' || path[0] == '\\')
+            return null;
+
+        return Path.GetFullPath(Path.Combine(relativeTo, path.Replace('/', '\\')));
     }
 
     /// <summary>

@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using RedisService.CommandLine;
+using RedisService.Logging;
 using RedisService.Native;
 using RedisService.Service;
 
@@ -63,7 +64,7 @@ class Program
         serviceArgs.Add("run");
 
         // Add the config file argument
-        serviceArgs.Add($"-c \"{Path.GetFullPath(options.ConfigFilePath)}\"");
+        serviceArgs.Add($"-c {Quote(Path.GetFullPath(options.ConfigFilePath))}");
 
         // Add the other arguments
         if (options.Port.HasValue)
@@ -74,13 +75,32 @@ class Program
             ? null
             : Path.GetFullPath(options.DataDirectory);
         if (dataDirectory != null)
-            serviceArgs.Add($"--dir \"{dataDirectory}\"");
+            serviceArgs.Add($"--dir {Quote(dataDirectory)}");
 
         if (!string.IsNullOrEmpty(options.LogLevel))
             serviceArgs.Add($"--loglevel {options.LogLevel}");
 
         if (options.ShutdownTimeoutSeconds.HasValue)
             serviceArgs.Add($"--shutdown-timeout {options.ShutdownTimeoutSeconds.Value}");
+
+        var logDirectory = string.IsNullOrEmpty(options.LogDirectory)
+            ? null
+            : Path.GetFullPath(options.LogDirectory);
+        if (logDirectory != null)
+        {
+            serviceArgs.Add($"--log-dir {Quote(logDirectory)}");
+            serviceArgs.Add($"--log-name {Quote(options.LogName ?? options.ServiceName)}");
+            if (options.LogMode is LogFileMode mode)
+                serviceArgs.Add($"--log-mode {LogSettings.FormatMode(mode)}");
+            if (options.LogSizeKB.HasValue)
+                serviceArgs.Add($"--log-size {options.LogSizeKB.Value}");
+            if (options.LogKeepFiles.HasValue)
+                serviceArgs.Add($"--log-keep {options.LogKeepFiles.Value}");
+        }
+        else if (options.LogMode.HasValue || options.LogSizeKB.HasValue || options.LogKeepFiles.HasValue || options.LogName != null)
+        {
+            Console.WriteLine("Warning: --log-mode, --log-size, --log-keep and --log-name only apply together with --log-dir.");
+        }
 
         // Build the full binary path
         var binaryPath = $"\"{exePath}\" {string.Join(" ", serviceArgs)}";
@@ -89,7 +109,7 @@ class Program
         // account instead of LocalSystem, so a Redis exploit cannot take
         // over the whole machine.
         var runsAsLocalSystem = string.Equals(options.Account, "LocalSystem", StringComparison.OrdinalIgnoreCase);
-        var account = runsAsLocalSystem ? null : options.Account ?? $@"NT SERVICE\{options.ServiceName}";
+        var account = runsAsLocalSystem ? null : NormalizeAccount(options.Account) ?? $@"NT SERVICE\{options.ServiceName}";
 
         try
         {
@@ -100,18 +120,23 @@ class Program
                 options.Description ?? "Redis in-memory data structure store",
                 options.StartMode,
                 account,
-                options.Password);
+                options.Password,
+                options.RestartDelaysSeconds);
 
-            Console.WriteLine($"Service '{options.ServiceName}' installed, running as {account ?? "LocalSystem"}.");
+            Console.WriteLine($"Service '{options.ServiceName}' installed, running as {account ?? "LocalSystem"}, start type {options.StartMode}.");
+            var delays = options.RestartDelaysSeconds ?? ServiceManager.DefaultRestartDelaysSeconds;
+            Console.WriteLine(delays.Length == 0
+                ? "Windows will not restart it after a failure."
+                : $"After a failure Windows restarts it after {string.Join(", ", delays.Select(d => $"{d} s"))} (the last delay repeats).");
 
             if (account != null && OperatingSystem.IsWindows())
             {
-                GrantServiceAccess(account, Path.GetFullPath(options.ConfigFilePath), dataDirectory);
+                GrantServiceAccess(account, Path.GetFullPath(options.ConfigFilePath), dataDirectory, logDirectory);
             }
             Console.WriteLine();
 
-            // Start the service if its start type is auto
-            if (options.StartMode == "auto")
+            // Start the service now if it starts automatically at boot
+            if (options.StartMode is "auto" or "delayed-auto")
             {
                 Console.WriteLine("Starting the service...");
                 try
@@ -146,27 +171,79 @@ class Program
     }
 
     /// <summary>
-    /// Let the service account read its config and write its data folder.
+    /// Quote a path for the service command line. A trailing backslash is
+    /// doubled so it does not escape the closing quote.
+    /// </summary>
+    private static string Quote(string value) =>
+        value.EndsWith('\\') ? $"\"{value}\\\"" : $"\"{value}\"";
+
+    /// <summary>
+    /// Accept the short names of the built-in service accounts.
+    /// </summary>
+    private static string? NormalizeAccount(string? account) => account?.ToLowerInvariant() switch
+    {
+        "localservice" or @"nt authority\localservice" => @"NT AUTHORITY\LocalService",
+        "networkservice" or @"nt authority\networkservice" => @"NT AUTHORITY\NetworkService",
+        _ => account
+    };
+
+    /// <summary>
+    /// Let the service account read its config and write the folders Redis
+    /// and the wrapper write to: the data folder (--dir, or "dir" from
+    /// redis.conf), the folder of redis.conf's "logfile", and --log-dir.
+    /// Relative paths in redis.conf are resolved the way Redis does: "dir"
+    /// against the program folder (the service's working directory) and
+    /// "logfile" against the data folder.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static void GrantServiceAccess(string account, string configFile, string? dataDirectory)
+    private static void GrantServiceAccess(string account, string configFile, string? dataDirectory, string? logDirectory)
     {
         FolderPermissions.GrantRead(configFile, account);
         Console.WriteLine($"Granted {account} read access to {configFile}");
 
-        if (dataDirectory != null)
+        var programFolder = Path.GetFullPath(AppContext.BaseDirectory);
+        var conf = RedisConnectionSettings.FromConfigFile(configFile);
+
+        var dataFolder = dataDirectory
+            ?? (conf.Dir != null ? RedisConfiguration.FromRedisPath(conf.Dir, programFolder) : programFolder);
+        GrantFolder(account, dataFolder, "data", "--dir or redis.conf 'dir'", programFolder);
+
+        if (!string.IsNullOrEmpty(conf.LogFile) && dataFolder != null)
         {
-            FolderPermissions.GrantModify(dataDirectory, account);
-            Console.WriteLine($"Granted {account} write access to {dataDirectory}");
-        }
-        else
-        {
-            Console.WriteLine("Warning: no --dir given. Redis will save into the 'dir' set in redis.conf;");
-            Console.WriteLine($"make sure {account} can write there, or reinstall with --dir.");
+            var logFile = RedisConfiguration.FromRedisPath(conf.LogFile, dataFolder);
+            GrantFolder(account, logFile != null ? Path.GetDirectoryName(logFile) : null, "Redis logfile", "redis.conf 'logfile'", programFolder);
         }
 
-        Console.WriteLine($"If redis.conf sets a logfile, {account} also needs write access to its folder.");
+        if (logDirectory != null)
+        {
+            GrantFolder(account, logDirectory, "log", "--log-dir", programFolder);
+        }
     }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void GrantFolder(string account, string? folder, string what, string setting, string programFolder)
+    {
+        if (folder == null)
+        {
+            Console.WriteLine($"Warning: cannot tell which Windows folder {setting} points to; make sure {account} can write the {what} folder.");
+            return;
+        }
+
+        if (SamePath(folder, programFolder))
+        {
+            // Write access there would let a Redis exploit replace the binaries.
+            Console.WriteLine($"Warning: the {what} folder is the program folder {folder}. Not granting {account} write access there;");
+            Console.WriteLine($"set {setting} to a separate folder.");
+            return;
+        }
+
+        FolderPermissions.GrantModify(folder, account);
+        Console.WriteLine($"Granted {account} write access to {folder} ({what})");
+    }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
 
     private static int UninstallService(UninstallCommand cmd)
     {
@@ -206,7 +283,8 @@ class Program
             LogLevel = options.LogLevel,
             GracefulShutdownTimeoutMs = options.ShutdownTimeoutSeconds is int seconds
                 ? seconds * 1000
-                : RedisConfiguration.DefaultGracefulShutdownTimeoutMs
+                : RedisConfiguration.DefaultGracefulShutdownTimeoutMs,
+            Log = BuildLogSettings(options)
         };
 
         if (options.Foreground)
@@ -221,11 +299,58 @@ class Program
         }
     }
 
+    private static LogSettings? BuildLogSettings(RunOptions options)
+    {
+        if (string.IsNullOrEmpty(options.LogDirectory))
+            return null;
+
+        return new LogSettings
+        {
+            Directory = Path.GetFullPath(options.LogDirectory),
+            BaseName = options.LogName ?? "redis",
+            Mode = options.LogMode ?? LogFileMode.RollBySize,
+            SizeThresholdKB = options.LogSizeKB ?? LogSettings.DefaultSizeThresholdKB,
+            KeepFiles = options.LogKeepFiles ?? LogSettings.DefaultKeepFiles
+        };
+    }
+
+    /// <summary>
+    /// Opens &lt;name&gt;.wrapper.log. A failure (e.g. no write access) must not
+    /// stop Redis from starting, so it is reported instead of thrown.
+    /// </summary>
+    private static FileLoggerProvider? TryOpenWrapperLog(LogSettings? log, out string? error)
+    {
+        error = null;
+        if (log == null)
+            return null;
+
+        try
+        {
+            return new FileLoggerProvider(log.OpenWrapperLog());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"Cannot write the wrapper log in {log.Directory}: {ex.Message}";
+            return null;
+        }
+    }
+
     private static async Task<int> RunForegroundAsync(RedisConfiguration config)
     {
         Console.WriteLine("Starting Redis in foreground mode...");
 
-        using var processManager = new RedisProcessManager(config);
+        var wrapperLog = TryOpenWrapperLog(config.Log, out var wrapperLogError);
+        using var loggerFactory = LoggerFactory.Create(logging =>
+        {
+            logging.SetMinimumLevel(LogLevel.Information);
+            logging.AddSimpleConsole(o => o.SingleLine = true);
+            if (wrapperLog != null)
+                logging.AddProvider(wrapperLog);
+        });
+        if (wrapperLogError != null)
+            Console.Error.WriteLine($"Warning: {wrapperLogError}");
+
+        using var processManager = new RedisProcessManager(config, loggerFactory.CreateLogger<RedisProcessManager>());
 
         // Handle Ctrl+C
         var cts = new CancellationTokenSource();
@@ -273,6 +398,8 @@ class Program
 
     private static async Task<int> RunAsServiceAsync(RedisConfiguration config)
     {
+        var wrapperLog = TryOpenWrapperLog(config.Log, out var wrapperLogError);
+
         var host = Host.CreateDefaultBuilder()
             .UseWindowsService()
             .ConfigureLogging(logging =>
@@ -280,6 +407,8 @@ class Program
 #pragma warning disable CA1416 // Platform compatibility warning: AddEventLog is only available on Windows
                 logging.AddEventLog();
 #pragma warning restore CA1416
+                if (wrapperLog != null)
+                    logging.AddProvider(wrapperLog);
                 logging.SetMinimumLevel(LogLevel.Information);
             })
             .ConfigureServices((context, services) =>
@@ -294,6 +423,9 @@ class Program
                 services.AddHostedService<RedisBackgroundService>();
             })
             .Build();
+
+        if (wrapperLogError != null)
+            host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("RedisService").LogError("{Error}", wrapperLogError);
 
         await host.RunAsync();
         return 0;
