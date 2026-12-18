@@ -35,7 +35,7 @@ RedisService.exe uninstall
 
 ### 方式二：redis-server.exe（直接运行）
 
-**重要：** 此版本使用 Cygwin 运行时，命令行路径必须使用 Cygwin 格式。
+**重要：** 此版本使用 MSYS2 运行时，命令行路径必须使用 Cygwin 风格的 `/cygdrive/<盘符>/` 格式。
 
 ```cmd
 # ✅ 正确 - Cygwin 路径格式
@@ -133,7 +133,7 @@ redis-server.exe /cygdrive/c/config/redis.conf
 
 ## 技术细节
 
-- 编译工具：MSYS2 / Cygwin
+- 编译工具：MSYS2
 - 服务包装：.NET 10.0
 - 路径转换：RedisService 自动处理 Windows ↔ Cygwin
 
