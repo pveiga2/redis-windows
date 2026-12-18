@@ -22,6 +22,13 @@ jobs:
 
   build-redis:
     needs: version
+    # build-redis.yml's attest job asks for these, and GitHub checks a called
+    # workflow's permissions before skipping jobs. With publish_release false
+    # the attest and release jobs never run, so nothing here uses them.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/build-redis.yml
     with:
       release_version: ${{ needs.version.outputs.redis_version }}

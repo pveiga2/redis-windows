@@ -225,6 +225,24 @@ Or use `RedisService.exe` which handles path conversion automatically.
 - Service wrapper: .NET 10.0
 - Path handling: RedisService auto-converts Windows ↔ Cygwin paths
 
+## Verifying a Release
+
+Each release has three independent checks:
+
+1. **Hashes.** `SHA256SUMS` lists the SHA-256 of both zips and of every exe and dll inside them. Put it next to the zips, extract the zips there, and run `sha256sum -c --ignore-missing SHA256SUMS`, or compare `Get-FileHash <file>` in PowerShell.
+2. **Build provenance.** GitHub attests that each file was built by this repository's release workflow, from a given commit:
+   ```bash
+   gh attestation verify Redis-8.12.2-Windows-x64-msys2-with-Service.zip --repo pveiga2/redis-windows
+   ```
+   This works for the zips and for every exe and dll extracted from them.
+3. **Maintainer signature.** Once a release has been checked, the maintainer signs `SHA256SUMS` with an SSH key and attaches `SHA256SUMS.sig`. Verify it against the public keys on the maintainer's GitHub profile:
+   ```bash
+   curl -s https://github.com/pveiga2.keys | sed 's/^/pveiga2 /' > allowed_signers
+   ssh-keygen -Y verify -f allowed_signers -I pveiga2 -n file -s SHA256SUMS.sig < SHA256SUMS
+   ```
+
+Maintainers sign with `scripts/sign-release.ps1 -Tag <version>`. It downloads the release, checks every hash and the build provenance, signs `SHA256SUMS` with the local SSH key (which never leaves the machine), verifies the signature against the GitHub profile keys, and with `-Upload` attaches `SHA256SUMS.sig` to the release.
+
 ---
 
 English | [简体中文](README.zh_CN.md)
