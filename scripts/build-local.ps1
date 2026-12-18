@@ -112,7 +112,7 @@ if (-not $NoService) {
 & (Join-Path $PSScriptRoot 'build-msys2.ps1') -Root $msysRoot -Cache $cache -Version $Version `
     -Tarball $tarball -WorkDir $work -PublishDir $publish
 $package = if ($NoService) { "$dist-msys2" } else { "$dist-msys2-with-Service" }
-& (Join-Path $PSScriptRoot 'check-version-info.ps1') -Dist (Join-Path $work $package) -Version $Version
+& (Join-Path $PSScriptRoot 'check-exes.ps1') -Dist (Join-Path $work $package) -Version $Version
 
 # 4. Hashes in the release's SHA256SUMS format, plus the toolchain used.
 Push-Location $work

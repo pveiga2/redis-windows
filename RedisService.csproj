@@ -24,6 +24,8 @@
 		<Product>Redis $(RedisVersion) for Windows (redis-windows fork build)</Product>
 		<Copyright>Copyright (c) redis-windows contributors. Licensed under the Apache License 2.0.</Copyright>
 		<GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
+		<!-- asInvoker, Windows 10+ and long paths; the same manifest as the Redis exes. -->
+		<ApplicationManifest>app.manifest</ApplicationManifest>
 		<!-- Same build on every machine: exact package versions from packages.lock.json
 		     (the SDK itself is pinned in global.json), and no local paths in the exe. -->
 		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
@@ -39,6 +41,21 @@
 		<Content Remove="docs/**;tools/**;toolchain/**;scripts/**;global.json;packages.lock.json" />
 		<None Remove="docs/**;tools/**;toolchain/**;scripts/**;global.json;packages.lock.json" />
 	</ItemGroup>
+
+	<!-- Recorded in the exe for "RedisService.exe version": the Redis version,
+	     the commit of this repository (from .git, read by the SDK's source control
+	     support) and the SHA-256 of the pinned toolchain. All the same for a
+	     local and a CI build of the same commit. -->
+	<Target Name="AddBuildMetadata" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="InitializeSourceControlInformation">
+		<GetFileHash Files="toolchain/toolchain.lock" Algorithm="SHA256">
+			<Output TaskParameter="Hash" PropertyName="ToolchainLockSha256" />
+		</GetFileHash>
+		<ItemGroup>
+			<AssemblyMetadata Include="RedisVersion" Value="$(RedisVersion)" />
+			<AssemblyMetadata Include="BuildCommit" Value="$(SourceRevisionId)" />
+			<AssemblyMetadata Include="ToolchainLockSha256" Value="$(ToolchainLockSha256.ToLowerInvariant())" />
+		</ItemGroup>
+	</Target>
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />

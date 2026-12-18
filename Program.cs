@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.EventLog;
 using RedisService.CommandLine;
 using RedisService.Logging;
 using RedisService.Native;
@@ -133,6 +134,10 @@ class Program
             {
                 GrantServiceAccess(account, Path.GetFullPath(options.ConfigFilePath), dataDirectory, logDirectory);
             }
+            if (OperatingSystem.IsWindows())
+            {
+                RegisterEventSource();
+            }
             Console.WriteLine();
 
             // Start the service now if it starts automatically at boot
@@ -167,6 +172,25 @@ class Program
             Console.Error.WriteLine($"Error: {ex.Message}");
             Console.Error.WriteLine("Run this program as Administrator.");
             return 1;
+        }
+    }
+
+    /// <summary>
+    /// Registers the "Redis" Event Log source, which needs an administrator:
+    /// the service account can then write start, stop and crash events.
+    /// Uninstall leaves it, so earlier events stay readable in Event Viewer.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void RegisterEventSource()
+    {
+        try
+        {
+            var logName = ServiceEvents.EnsureSource();
+            Console.WriteLine($"Service events go to the {logName} event log, source '{ServiceEvents.Source}'.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Warning: cannot register the '{ServiceEvents.Source}' event log source ({ex.Message}); the service will not write to the Event Log.");
         }
     }
 
@@ -400,12 +424,31 @@ class Program
     {
         var wrapperLog = TryOpenWrapperLog(config.Log, out var wrapperLogError);
 
+        // Event Log: source "Redis", registered by "install". Without it the
+        // service account can't create it, so the Event Log is left out
+        // instead of failing on every message.
+        var eventLogName = OperatingSystem.IsWindows() ? ServiceEvents.RegisteredLogName() : null;
+
         var host = Host.CreateDefaultBuilder()
             .UseWindowsService()
             .ConfigureLogging(logging =>
             {
-#pragma warning disable CA1416 // Platform compatibility warning: AddEventLog is only available on Windows
-                logging.AddEventLog();
+#pragma warning disable CA1416 // Platform compatibility warning: the Event Log is only available on Windows
+                if (eventLogName != null)
+                {
+                    logging.AddEventLog(settings =>
+                    {
+                        settings.SourceName = ServiceEvents.Source;
+                        settings.LogName = eventLogName;
+                    });
+                    // Warnings and errors from everything, plus the start,
+                    // stop and crash events at Information level.
+                    logging.AddFilter<EventLogLoggerProvider>(ServiceEvents.Category, LogLevel.Information);
+                }
+                else
+                {
+                    logging.AddFilter<EventLogLoggerProvider>((_, _) => false);
+                }
 #pragma warning restore CA1416
                 if (wrapperLog != null)
                     logging.AddProvider(wrapperLog);
@@ -424,8 +467,11 @@ class Program
             })
             .Build();
 
+        var startupLogger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("RedisService");
         if (wrapperLogError != null)
-            host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("RedisService").LogError("{Error}", wrapperLogError);
+            startupLogger.LogError("{Error}", wrapperLogError);
+        if (eventLogName == null)
+            startupLogger.LogWarning("The '{Source}' event log source is not registered, so no events go to the Event Log. Run \"RedisService.exe install\" again as administrator to register it.", ServiceEvents.Source);
 
         await host.RunAsync();
         return 0;
@@ -441,13 +487,15 @@ public class RedisBackgroundService : BackgroundService
 {
     private readonly RedisConfiguration _config;
     private readonly ILogger<RedisBackgroundService> _logger;
+    private readonly ILogger _events;
     private readonly RedisProcessManager _processManager;
 
-    public RedisBackgroundService(RedisConfiguration config, RedisProcessManager processManager, ILogger<RedisBackgroundService> logger)
+    public RedisBackgroundService(RedisConfiguration config, RedisProcessManager processManager, ILogger<RedisBackgroundService> logger, ILoggerFactory loggerFactory)
     {
         _config = config;
         _processManager = processManager;
         _logger = logger;
+        _events = loggerFactory.CreateLogger(ServiceEvents.Category);
     }
 
     public override async Task StartAsync(CancellationToken cancellationToken)
@@ -459,11 +507,16 @@ public class RedisBackgroundService : BackgroundService
         var started = await _processManager.StartAsync(cancellationToken);
         if (!started)
         {
-            _logger.LogError("Failed to start the Redis process");
+            _events.LogError(ServiceEvents.StartFailed,
+                "Redis {RedisVersion} failed to start (config {ConfigFile}). The wrapper log and the Redis errors logged just before this event say why.",
+                BuildInfo.RedisVersion, _config.ConfigFilePath);
             throw new InvalidOperationException("Cannot start the Redis process");
         }
 
-        _logger.LogInformation("Redis service started (PID: {ProcessId})", _processManager.ProcessId);
+        _events.LogInformation(ServiceEvents.Started,
+            "Redis {RedisVersion} started (redis-server PID {ProcessId}, config {ConfigFile}{Port}).",
+            BuildInfo.RedisVersion, _processManager.ProcessId, _config.ConfigFilePath,
+            _config.Port is int port ? $", port {port}" : "");
 
         await base.StartAsync(cancellationToken);
     }
@@ -479,9 +532,22 @@ public class RedisBackgroundService : BackgroundService
         _logger.LogInformation("Stopping the Redis service...");
 
         _processManager.ProcessExited -= OnProcessExited;
-        await _processManager.StopAsync(cancellationToken);
+        var result = await _processManager.StopAsync(cancellationToken);
 
-        _logger.LogInformation("Redis service stopped");
+        switch (result)
+        {
+            case StopResult.Graceful:
+                _events.LogInformation(ServiceEvents.Stopped, "Redis stopped cleanly (it saved according to redis.conf before exiting).");
+                break;
+            case StopResult.ForceKilled:
+                _events.LogError(ServiceEvents.ForceKilled,
+                    "Redis did not exit within {TimeoutSeconds} s of the stop request and was killed. Writes since the last save are lost.",
+                    _config.GracefulShutdownTimeoutMs / 1000);
+                break;
+            default:
+                _logger.LogInformation("Redis service stopped (Redis was not running)");
+                break;
+        }
 
         await base.StopAsync(cancellationToken);
     }
@@ -492,7 +558,9 @@ public class RedisBackgroundService : BackgroundService
         // service process with a failure code so Windows marks the service as
         // failed and its recovery settings restart it, instead of showing
         // "Running" with no Redis behind it.
-        _logger.LogError("Redis process exited unexpectedly (exit code: {ExitCode}); stopping the service so Windows can restart it", e.ExitCode);
+        _events.LogError(ServiceEvents.ExitedUnexpectedly,
+            "Redis exited unexpectedly (exit code {ExitCode}, after running {Uptime}). The service stops with an error so Windows restarts it according to its recovery settings.",
+            e.ExitCode, e.StartTime == DateTime.MinValue ? "an unknown time" : e.Duration.ToString(@"d\.hh\:mm\:ss"));
         Environment.Exit(1);
     }
 }

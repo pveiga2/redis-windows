@@ -54,6 +54,10 @@ if [[ ! $redis_version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
   exit 1
 fi
 file_version="${BASH_REMATCH[1]},${BASH_REMATCH[2]},${BASH_REMATCH[3]},0"
+# Application manifest (asInvoker, Windows 10+, long paths), shared with
+# RedisService.exe. It takes the place of MSYS2's default manifest, which gcc
+# links last: ld keeps ours and drops the default one.
+cp "$repo/app.manifest" app.manifest
 write_version_resource() {
   local name=$1 description=$2
   cat > "$name-version.rc" <<RC
@@ -85,6 +89,7 @@ BEGIN
     VALUE "Translation", 0x409, 1200
   END
 END
+1 24 "app.manifest"
 RC
   # .res, not .o: the Makefile's first run deletes *.o.
   windres -O coff -i "$name-version.rc" -o "$name-version.res"
@@ -113,7 +118,12 @@ cd ..
 # -ffile-prefix-map: the debug information records the build folder; writing
 # it as "." makes the exes the same wherever they are built (CI: D:\a\...,
 # a PC: E:\redis_build\work\...). It changes no code.
-make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096 -ffile-prefix-map=$PWD=." -j"$(nproc)" build core
+# --nxcompat marks the exes DEP-compatible (Windows enforces DEP for every
+# 64-bit process anyway; the mark is for scanners and Exploit Protection).
+# No ASLR (--dynamicbase): MSYS2's fork() emulation, which BGSAVE uses, needs
+# the exe at the same address in parent and child. No Control Flow Guard: gcc
+# can't build it.
+make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096 -ffile-prefix-map=$PWD=." LDFLAGS="-Wl,--nxcompat" -j"$(nproc)" build core
 cd ..
 
 # Basic package (without service)
