@@ -73,9 +73,9 @@ jobs:
           # server drops the client; on Windows the read fails with
           # "connection abort" instead, which aborts the whole run. Same
           # on -O0 and -O2, so it is skipped in both runs too.
-          # Plain runtest; module API tests live in runtest-moduleapi and
-          # need the test modules, which the release build doesn't build.
-          ./runtest --clients 4 --timeout 1200 --skipunit unit/acl \
+          # Module API tests need the test modules, which the release build
+          # doesn't build, so tests tagged "modules" are left out.
+          ./runtest --clients 4 --timeout 1200 --tags -modules --skipunit unit/acl \
             --skiptest '/^Protocol desync regression test' 2>&1 \
             | sed 's/\x1b\[[0-9;]*m//g' | tee ../test-output.txt || true
           grep -E '^\[(err|exception)\]' ../test-output.txt | sed 's/ in [^ ]*$//' | sort -u > ../failures.txt || true
