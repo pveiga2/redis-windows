@@ -35,7 +35,7 @@ RedisService.exe uninstall
 
 ### Option 2: redis-server.exe (Direct)
 
-**Important:** This build uses Cygwin runtime. Command-line paths must use Cygwin format.
+**Important:** This build uses the MSYS2 runtime. Command-line paths must use the Cygwin-style `/cygdrive/<drive>/` format.
 
 ```cmd
 # ✅ Correct - Cygwin path format
@@ -133,7 +133,7 @@ Or use `RedisService.exe` which handles path conversion automatically.
 
 ## Technical Details
 
-- Build toolchain: MSYS2 / Cygwin
+- Build toolchain: MSYS2
 - Service wrapper: .NET 10.0
 - Path handling: RedisService auto-converts Windows ↔ Cygwin paths
 
