@@ -31,22 +31,36 @@ jobs:
       redis_dist: ${{ env.REDIS_DIST }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup environment
         id: setup
+        env:
+          RELEASE_VERSION_INPUT: ${{ inputs.release_version }}
         run: |
-          $version = "${{ inputs.release_version }}"
+          # Passed through env, not inlined, so the input can't inject script.
+          $version = $env:RELEASE_VERSION_INPUT
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid Redis version '$version'" }
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=$version"
           Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=Redis-$version-Windows-x64"
 
-          Invoke-WebRequest -Uri "https://github.com/redis/redis/archive/refs/tags/$version.tar.gz" -OutFile "redis-$version.tar.gz"
+          # Official release tarball, checked against the SHA-256 that Redis
+          # publishes in its separate redis/redis-hashes repository.
+          $tarball = "redis-$version.tar.gz"
+          Invoke-WebRequest -Uri "https://download.redis.io/releases/$tarball" -OutFile $tarball
+          $hashes = (Invoke-WebRequest -Uri "https://raw.githubusercontent.com/redis/redis-hashes/master/README").Content
+          $line = $hashes -split "`n" | Where-Object { $_ -match "^hash $([regex]::Escape($tarball)) sha256 " } | Select-Object -First 1
+          if (-not $line) { throw "No published SHA-256 for $tarball in redis/redis-hashes" }
+          $expected = ($line -split '\s+')[3].ToLower()
+          $actual = (Get-FileHash $tarball -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "SHA-256 mismatch for ${tarball}: expected $expected, got $actual" }
+          Write-Output "Verified $tarball SHA-256 $actual"
 
           $releaseInfo = ConvertFrom-Json(Invoke-WebRequest -Headers @{'Authorization' = 'Bearer ${{ secrets.GITHUB_TOKEN }}'} -Uri "https://api.github.com/repos/redis/redis/releases/tags/$version").Content
           $releaseInfo.body -Replace '\#1', 'https://github.com/redis/redis/pull/1' | Set-Content .\redis_latest_body.txt
 
       - name: Setup .NET 10.0
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
 
@@ -55,7 +69,7 @@ jobs:
           dotnet publish -c Release -r win-x64 --sc -o publish
 
       - name: Upload source and RedisService.exe
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: redis-source
           path: |
@@ -68,10 +82,10 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download source
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: redis-source
 
@@ -80,17 +94,10 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=${{ needs.prepare.outputs.release_version }}"
           Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=${{ needs.prepare.outputs.redis_dist }}"
 
-      - name: Cache MSYS2 packages
-        uses: actions/cache@v4
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
-          path: |
-            C:/msys64/var/cache/pacman/pkg
-            C:/msys64/usr/bin
-          key: msys2-${{ runner.os }}-${{ hashFiles('.github/workflows/build-redis.yml') }}
-          restore-keys: msys2-${{ runner.os }}-
-
-      - uses: msys2/setup-msys2@v2
-        with:
+          # No cache: every build installs a fresh toolchain from MSYS2.
+          cache: false
           update: true
           install: gcc make pkg-config libopenssl openssl-devel zip
 
@@ -169,7 +176,7 @@ jobs:
           Get-FileHash .\${{ env.REDIS_DIST }}-msys2-with-Service.zip | Format-List | Out-File -Append hashes-msys2.txt
 
       - name: Upload MSYS2 builds
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: redis-msys2-builds
           path: |
@@ -183,7 +190,7 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set environment variables
         run: |
@@ -191,7 +198,7 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=${{ needs.prepare.outputs.redis_dist }}"
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
 
       - name: Prepare release
         run: |
@@ -205,7 +212,7 @@ jobs:
           "From workflow: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" | Out-File -Append -FilePath release_body.txt
 
       - name: Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           overwrite_files: false
           fail_on_unmatched_files: true

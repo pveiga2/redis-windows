@@ -5,6 +5,9 @@ on:
     - cron: '0 1 * * *'  # Runs daily at 01:00 UTC
   workflow_dispatch:  # Also allow manual runs
 
+permissions:
+  contents: write  # push the version file and publish releases
+
 jobs:
   check-new-version:
     runs-on: windows-latest
@@ -13,7 +16,7 @@ jobs:
       redis_version: ${{ steps.check.outputs.redis_version }}
     
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       
       - name: Check for new Redis version
         id: check
