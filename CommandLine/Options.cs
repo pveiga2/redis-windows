@@ -81,6 +81,11 @@ public class RunOptions
     public string? LogLevel { get; set; }
 
     /// <summary>
+    /// Seconds to wait for Redis to save and exit on stop before force-killing it.
+    /// </summary>
+    public int? ShutdownTimeoutSeconds { get; set; }
+
+    /// <summary>
     /// 前台运行模式
     /// </summary>
     public bool Foreground { get; set; }

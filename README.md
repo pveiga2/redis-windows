@@ -76,6 +76,7 @@ Options:
   --port <PORT>            Server port
   --dir <DIRECTORY>        Data directory
   --loglevel <LEVEL>       Log level (debug/verbose/notice/warning)
+  --shutdown-timeout <SEC> Seconds to wait for Redis to save and exit on stop (default: 60)
   -f, --foreground         Run in foreground
   --service-name <NAME>    Service name (default: Redis)
   --start-mode <MODE>      Startup type (auto/manual)

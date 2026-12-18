@@ -28,9 +28,13 @@ public class RedisConfiguration
     public string? LogLevel { get; init; }
 
     /// <summary>
-    /// 优雅关闭超时时间（毫秒）
+    /// Graceful shutdown timeout in milliseconds. Redis saves its dataset on
+    /// SHUTDOWN, which can take a while for large datasets, so this must be
+    /// generous: the process is force-killed (without saving) once it expires.
     /// </summary>
-    public int GracefulShutdownTimeoutMs { get; init; } = 5000;
+    public int GracefulShutdownTimeoutMs { get; init; } = DefaultGracefulShutdownTimeoutMs;
+
+    public const int DefaultGracefulShutdownTimeoutMs = 60_000;
 
     /// <summary>
     /// 进程启动超时时间（毫秒）
@@ -49,6 +53,9 @@ public class RedisConfiguration
         if (colonIndex > 0)
         {
             var drive = path[..colonIndex].ToLower();
+            // Both the Cygwin and MSYS2 runtimes accept /cygdrive/<drive>/...
+            // The MSYS2 short form /<drive>/... needs MSYS2's fstab, which is
+            // not shipped with the binaries, so it does not work here.
             return path
                 .Remove(0, colonIndex + 1)
                 .Insert(0, $"/cygdrive/{drive}")
@@ -97,26 +104,15 @@ public class RedisConfiguration
     }
 
     /// <summary>
-    /// 构建 redis-cli SHUTDOWN 命令行参数
+    /// Builds the redis-cli arguments that ask the running server to shut down.
+    /// redis-cli only takes connection options followed by the command, so the
+    /// config file and --dir must NOT be passed here (redis-cli would treat the
+    /// config path as the command name and never send SHUTDOWN). Plain SHUTDOWN
+    /// makes Redis save according to its own persistence settings.
     /// </summary>
-    public string BuildCliShutdownArguments()
+    public string BuildCliShutdownArguments(RedisConnectionSettings connection)
     {
-        var args = new StringBuilder();
-
-        // 传递配置文件路径（确保 redis-cli 知道正确的 dir）
-        args.Append($"\"{GetCygwinConfigPath()}\"");
-
-        // 传递端口覆盖
-        if (Port.HasValue)
-            args.Append($" -p {Port.Value}");
-
-        // 传递 dir 覆盖
-        if (!string.IsNullOrEmpty(DataDirectory))
-            args.Append($" --dir \"{GetCygwinDataDirectory()}\"");
-
-        // SHUTDOWN 命令
-        args.Append(" SHUTDOWN");
-
-        return args.ToString();
+        var port = Port ?? connection.Port;
+        return $"-h {connection.Host} -p {port} SHUTDOWN";
     }
 }

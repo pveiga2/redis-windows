@@ -76,6 +76,7 @@ Options:
   --port <PORT>            端口号
   --dir <DIRECTORY>        数据目录
   --loglevel <LEVEL>       日志级别 (debug/verbose/notice/warning)
+  --shutdown-timeout <SEC> 停止时等待 Redis 保存并退出的秒数（默认: 60）
   -f, --foreground         前台运行
   --service-name <NAME>    服务名称（默认: Redis）
   --start-mode <MODE>      启动类型 (auto/manual)
