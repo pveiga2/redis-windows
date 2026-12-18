@@ -58,6 +58,8 @@ file_version="${BASH_REMATCH[1]},${BASH_REMATCH[2]},${BASH_REMATCH[3]},0"
 # RedisService.exe. It takes the place of MSYS2's default manifest, which gcc
 # links last: ld keeps ours and drops the default one.
 cp "$repo/app.manifest" app.manifest
+# Icon (assets/redis-windows.ico, made from assets/redis-windows.svg).
+cp "$repo/assets/redis-windows.ico" redis-windows.ico
 write_version_resource() {
   local name=$1 description=$2
   cat > "$name-version.rc" <<RC
@@ -90,6 +92,7 @@ BEGIN
   END
 END
 1 24 "app.manifest"
+1 ICON "redis-windows.ico"
 RC
   # .res, not .o: the Makefile's first run deletes *.o.
   windres -O coff -i "$name-version.rc" -o "$name-version.res"

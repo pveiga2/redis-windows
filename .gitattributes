@@ -6,3 +6,6 @@
 toolchain/toolchain.lock text eol=lf
 # Embedded into the exes: same bytes on every checkout keeps builds identical.
 app.manifest text eol=lf
+# Icon: embedded into the exes byte for byte.
+*.ico binary
+assets/redis-windows.svg text eol=lf

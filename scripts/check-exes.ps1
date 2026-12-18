@@ -13,7 +13,8 @@
     DEP-compatible and are NOT ASLR (MSYS2's fork() emulation, used by BGSAVE,
     needs the exe at the same address in parent and child); RedisService.exe
     has ASLR (high entropy), DEP and Control Flow Guard.
-  - Every exe embeds app.manifest (asInvoker, Windows 10+, longPathAware).
+  - Every exe embeds app.manifest (asInvoker, Windows 10+, longPathAware)
+    and the icon assets/redis-windows.ico.
   - "RedisService.exe --version" prints the Redis version, a 40-character
     commit and the SHA-256 of toolchain/toolchain.lock.
   The DLLs are MSYS2's and OpenSSL's own files and are left as they are.
@@ -77,6 +78,63 @@ function Get-Manifest([string]$path) {
     }
 }
 
+if (-not ('ExeCheck.Icons' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+namespace ExeCheck {
+public static class Icons {
+    delegate bool EnumResNameProc(IntPtr module, IntPtr type, IntPtr name, IntPtr param);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr LoadLibraryExW(string file, IntPtr reserved, uint flags);
+    [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr module);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern bool EnumResourceNamesW(IntPtr module, IntPtr type, EnumResNameProc callback, IntPtr param);
+    [DllImport("kernel32.dll")] static extern IntPtr FindResourceW(IntPtr module, IntPtr name, IntPtr type);
+    [DllImport("kernel32.dll")] static extern IntPtr LoadResource(IntPtr module, IntPtr resource);
+    [DllImport("kernel32.dll")] static extern IntPtr LockResource(IntPtr data);
+    [DllImport("kernel32.dll")] static extern uint SizeofResource(IntPtr module, IntPtr resource);
+
+    // Every resource of one type (3 = RT_ICON images, 14 = RT_GROUP_ICON).
+    public static List<byte[]> Resources(string path, int type) {
+        var result = new List<byte[]>();
+        IntPtr module = LoadLibraryExW(path, IntPtr.Zero, 0x22);
+        if (module == IntPtr.Zero) return result;
+        try {
+            EnumResNameProc callback = (m, t, name, p) => {
+                IntPtr resource = FindResourceW(m, name, t);
+                if (resource == IntPtr.Zero) return true;
+                int size = (int)SizeofResource(m, resource);
+                IntPtr data = LockResource(LoadResource(m, resource));
+                var bytes = new byte[size];
+                Marshal.Copy(data, bytes, 0, size);
+                result.Add(bytes);
+                return true;
+            };
+            EnumResourceNamesW(module, (IntPtr)type, callback, IntPtr.Zero);
+            GC.KeepAlive(callback);
+        } finally {
+            FreeLibrary(module);
+        }
+        return result;
+    }
+}
+}
+'@
+}
+
+# The images in assets/redis-windows.ico, as Base64 (an exe stores each one
+# byte for byte as an RT_ICON resource).
+$icoPath = Join-Path $PSScriptRoot '..\assets\redis-windows.ico'
+$ico = [IO.File]::ReadAllBytes($icoPath)
+$icoImages = @()
+for ($i = 0; $i -lt [BitConverter]::ToUInt16($ico, 4); $i++) {
+    $size = [BitConverter]::ToInt32($ico, 6 + 16 * $i + 8)
+    $offset = [BitConverter]::ToInt32($ico, 6 + 16 * $i + 12)
+    $icoImages += [Convert]::ToBase64String($ico, $offset, $size)
+}
+
 # DllCharacteristics from the PE optional header.
 function Get-DllCharacteristics([string]$path) {
     $bytes = [IO.File]::ReadAllBytes($path)
@@ -86,9 +144,10 @@ function Get-DllCharacteristics([string]$path) {
     # of the optional header (the same for PE32 and PE32+).
     return [BitConverter]::ToUInt16($bytes, $pe + 24 + 70)
 }
-$flagNames = [ordered]@{ 0x20 = 'HighEntropyASLR'; 0x40 = 'ASLR'; 0x100 = 'DEP'; 0x4000 = 'CFG' }
+# A plain hashtable: an [ordered] one would read an int key as a position.
+$flagNames = @{ 0x20 = 'HighEntropyASLR'; 0x40 = 'ASLR'; 0x100 = 'DEP'; 0x4000 = 'CFG' }
 function Format-Flags([int]$value) {
-    (@($flagNames.Keys | Where-Object { $value -band $_ } | ForEach-Object { $flagNames[$_] }) -join ',')
+    (@(0x40, 0x20, 0x100, 0x4000 | Where-Object { $value -band $_ } | ForEach-Object { $flagNames[$_] }) -join ',')
 }
 
 function Get-Translation([string]$path) {
@@ -127,11 +186,20 @@ foreach ($exe in $exes) {
     $translation = Get-Translation $exe.FullName
     $flags = Get-DllCharacteristics $exe.FullName
     $manifest = Get-Manifest $exe.FullName
+    # Icon: every image of assets/redis-windows.ico, in one icon group.
+    $groups = [ExeCheck.Icons]::Resources($exe.FullName, 14)
+    $images = @([ExeCheck.Icons]::Resources($exe.FullName, 3) | ForEach-Object { [Convert]::ToBase64String($_) })
+    $missing = @($icoImages | Where-Object { $images -notcontains $_ }).Count
     $rows += [pscustomobject]@{
         File = $exe.Name; Description = $info.FileDescription; FileVersion = $info.FileVersion
         ProductVersion = $info.ProductVersion; Product = $info.ProductName; Language = $translation
         Original = $info.OriginalFilename; Copyright = $info.LegalCopyright; Protection = (Format-Flags $flags)
+        Icon = $(if ($missing -eq 0) { 'redis-windows.ico' } else { 'missing' })
         Manifest = $(if ($manifest -match 'longPathAware') { 'app.manifest' } elseif ($manifest) { 'other' } else { 'none' })
+    }
+
+    if ($groups.Count -ne 1 -or $missing -gt 0) {
+        $failures += "$($exe.Name): $($groups.Count) icon groups, $missing of the $($icoImages.Count) images of redis-windows.ico missing"
     }
 
     # Manifest: ours, not MSYS2's or .NET's default one.

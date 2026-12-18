@@ -26,6 +26,7 @@
 		<GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
 		<!-- asInvoker, Windows 10+ and long paths; the same manifest as the Redis exes. -->
 		<ApplicationManifest>app.manifest</ApplicationManifest>
+		<ApplicationIcon>assets/redis-windows.ico</ApplicationIcon>
 		<!-- Same build on every machine: exact package versions from packages.lock.json
 		     (the SDK itself is pinned in global.json), and no local paths in the exe. -->
 		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
@@ -35,11 +36,11 @@
 
 	<ItemGroup>
 		<!-- docs/ and tools/ hold the configuration guide and its generator, toolchain/ and
-		     scripts/ the build pins and scripts, the json files the SDK and NuGet pins:
+		     scripts/ the build pins and scripts, assets/ the icon (embedded, not shipped), the json files the SDK and NuGet pins:
 		     none of them are service files. -->
-		<Compile Remove="docs/**;tools/**;toolchain/**;scripts/**" />
-		<Content Remove="docs/**;tools/**;toolchain/**;scripts/**;global.json;packages.lock.json" />
-		<None Remove="docs/**;tools/**;toolchain/**;scripts/**;global.json;packages.lock.json" />
+		<Compile Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**" />
+		<Content Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;global.json;packages.lock.json" />
+		<None Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;global.json;packages.lock.json" />
 	</ItemGroup>
 
 	<!-- Recorded in the exe for "RedisService.exe version": the Redis version,
