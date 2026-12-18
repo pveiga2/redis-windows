@@ -36,3 +36,21 @@ jobs:
       prerelease: ${{ inputs.prerelease }}
       publish_release: ${{ inputs.publish_release }}
     secrets: inherit
+
+  # Redis's own test suite for the version being released, as a separate
+  # "Redis Test Suite" run. It takes hours, so the release doesn't wait for it.
+  start-test-suite:
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write  # start a workflow run
+    steps:
+      - name: Start test-suite.yml for Redis ${{ inputs.tag_name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REDIS_VERSION: ${{ inputs.tag_name }}
+          REF: ${{ github.ref_name }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/test-suite.yml/dispatches" \
+            -f ref="$REF" -f "inputs[redis_version]=$REDIS_VERSION"
+          echo "Started: https://github.com/${{ github.repository }}/actions/workflows/test-suite.yml"

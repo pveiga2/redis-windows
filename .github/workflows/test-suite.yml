@@ -5,13 +5,25 @@ name: Redis Test Suite
 # failure the -O0 build doesn't. Some upstream tests may fail on Windows
 # regardless of flags; comparing the two keeps those from hiding real
 # regressions caused by optimisation.
+#
+# It takes hours, so it doesn't run on pull requests. It runs weekly, when a
+# release build starts (cron-redis.yml and manual-redis.yml start it for the
+# version being released; the release doesn't wait for it), and on demand.
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-redis.yml'
-      - '.github/workflows/test-suite.yml'
+  schedule:
+    - cron: '0 3 * * 0'  # Sundays at 03:00 UTC
   workflow_dispatch:
+    inputs:
+      redis_version:
+        description: 'Redis version (empty: .github/redis_latest_version.txt)'
+        required: false
+        default: ''
+        type: string
+
+# A newer run for the same branch and version replaces one still running.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.redis_version || 'latest' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -37,8 +49,14 @@ jobs:
           install: gcc make pkg-config libopenssl openssl-devel tcl curl procps-ng
 
       - name: Download and verify Redis source
+        env:
+          # Passed through env, not inlined, so the input can't inject script.
+          REDIS_VERSION_INPUT: ${{ inputs.redis_version }}
         run: |
-          version=$(tr -d '[:space:]' < .github/redis_latest_version.txt)
+          version="$REDIS_VERSION_INPUT"
+          [ -n "$version" ] || version=$(tr -d '[:space:]' < .github/redis_latest_version.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid Redis version '$version'" >&2; exit 1; }
+          echo "Redis $version"
           tarball="redis-$version.tar.gz"
           curl -fsSL -o "$tarball" "https://download.redis.io/releases/$tarball"
           expected=$(curl -fsSL https://raw.githubusercontent.com/redis/redis-hashes/master/README \
