@@ -122,7 +122,7 @@ jobs:
           # Build Redis core only. The official release tarball bundles the
           # Redis 8 modules (RedisJSON, RediSearch, ...), which don't build on
           # MSYS2; "core" skips them (GitHub's source archive never had them).
-          make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts" -j$(nproc) build core
+          make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096" -j$(nproc) build core
 
           # Create basic package (without service)
           cd $workspace
@@ -201,9 +201,100 @@ jobs:
             ${{ env.REDIS_DIST }}-msys2-with-Service.zip
             hashes-msys2.txt
 
+  # Configuration guide (docs/config): every option from the Redis source,
+  # checked against this build on Windows, with a Linux build of the same
+  # tarball as the reference for what upstream Redis does.
+  config-guide-linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download source
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: redis-source
+
+      - name: Build Redis on Linux and test every option
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+        run: |
+          tar -xzf "redis-$RELEASE_VERSION.tar.gz"
+          make -C "redis-$RELEASE_VERSION/src" BUILD_TLS=yes OPTIMIZATION=-O2 -j"$(nproc)" > build.log 2>&1 || { tail -50 build.log; exit 1; }
+          mkdir guide
+          cp "redis-$RELEASE_VERSION/redis.conf" guide/redis.conf.upstream
+          python3 -I tools/config-guide/configguide.py extract --source "redis-$RELEASE_VERSION" --out guide/options.json
+          python3 -I tools/config-guide/configguide.py verify --options guide/options.json --bin "redis-$RELEASE_VERSION/src" --platform linux --out guide/results-linux.json
+
+      - name: Upload Linux results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: config-guide-linux
+          path: guide
+
+  config-guide:
+    needs: [prepare, build-msys2, config-guide-linux]
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download MSYS2 build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: redis-msys2-builds
+
+      - name: Download Linux results
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: config-guide-linux
+          path: guide
+
+      - name: Test every option on Windows
+        timeout-minutes: 30
+        env:
+          REDIS_DIST: ${{ needs.prepare.outputs.redis_dist }}
+        run: |
+          Expand-Archive "$env:REDIS_DIST-msys2-with-Service.zip" -DestinationPath .
+          Copy-Item "$env:REDIS_DIST-msys2-with-Service\redis.conf" guide\redis.conf.packaged
+          python -I tools/config-guide/configguide.py verify --options guide/options.json --bin "$env:REDIS_DIST-msys2-with-Service" --platform windows --out guide/results-windows.json
+
+      - name: Write the guide
+        run: |
+          python -I tools/config-guide/configguide.py render --options guide/options.json --windows guide/results-windows.json --linux guide/results-linux.json --upstream-conf guide/redis.conf.upstream --packaged-conf guide/redis.conf.packaged --out guide/out/config
+          New-Item -ItemType Directory -Force guide/out/config/data | Out-Null
+          Copy-Item guide/results-windows.json, guide/results-linux.json guide/out/config/data/
+
+      - name: Compare with docs/config in this commit
+        shell: bash
+        run: |
+          # Releases of the newest version commit the guide to main; this only
+          # tells a pull request what would change.
+          if git diff --no-index --stat docs/config guide/out/config; then
+            echo "docs/config is up to date"
+          else
+            echo "::notice::docs/config differs from the guide generated for this build (see the redis-config-guide artifact)"
+          fi
+
+      - name: Upload the guide
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: redis-config-guide
+          path: guide/out
+
+      - name: Upload raw results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: config-guide-results
+          path: guide
+
   release:
-    needs: [prepare, build-msys2]
-    if: ${{ inputs.publish_release }}
+    needs: [prepare, build-msys2, config-guide]
+    # The guide doesn't hold back a release: without it, the release goes out
+    # without the guide.
+    if: ${{ !cancelled() && inputs.publish_release && needs.build-msys2.result == 'success' }}
     runs-on: windows-latest
 
     steps:
@@ -216,6 +307,37 @@ jobs:
 
       - name: Download all artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+
+      - name: Commit the configuration guide to main
+        id: guide
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          GUIDE_RESULT: ${{ needs.config-guide.result }}
+        run: |
+          # The tag is created on the commit printed here, so commit the guide
+          # first and the tag carries the guide for its version. Only the newest
+          # version owns docs/config; a manual build of an older one gets the
+          # guide as a release file only.
+          git fetch --depth 1 origin main
+          latest=$(git show origin/main:.github/redis_latest_version.txt | tr -d '[:space:]')
+          git checkout -B guide-update origin/main
+          if [ "$GUIDE_RESULT" != "success" ]; then
+            echo "::warning::No configuration guide for this release (config-guide job: $GUIDE_RESULT)"
+          elif [ "$latest" = "$RELEASE_VERSION" ]; then
+            rm -rf docs/config
+            mkdir -p docs
+            cp -r redis-config-guide/config docs/config
+            git add -A docs/config
+            if ! git diff --cached --quiet; then
+              git -c user.name=github-actions -c user.email=github-actions@github.com \
+                commit -m "Update the configuration guide for Redis $RELEASE_VERSION"
+              git push origin HEAD:main
+            fi
+          else
+            echo "Redis $RELEASE_VERSION isn't the newest version ($latest); docs/config left alone"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Prepare release
         run: |
@@ -236,9 +358,18 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           name: Redis ${{ env.RELEASE_VERSION }} for Windows
           tag_name: ${{ env.RELEASE_VERSION }}
+          target_commitish: ${{ steps.guide.outputs.sha }}
           body_path: release_body.txt
           make_latest: "${{ inputs.make_latest }}"
           prerelease: ${{ inputs.prerelease }}
           files: |
             redis-msys2-builds/${{ env.REDIS_DIST }}-msys2.zip
             redis-msys2-builds/${{ env.REDIS_DIST }}-msys2-with-Service.zip
+
+      - name: Attach the configuration guide
+        if: ${{ needs.config-guide.result == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Compress-Archive -Path redis-config-guide/config -DestinationPath "${{ env.REDIS_DIST }}-config-guide.zip"
+          gh release upload "${{ env.RELEASE_VERSION }}" "${{ env.REDIS_DIST }}-config-guide.zip" --repo "${{ github.repository }}"
