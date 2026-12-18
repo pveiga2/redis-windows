@@ -115,8 +115,10 @@ jobs:
           sed -i 's/all: \(.*\) module_tests$/all: \1/' Makefile
           cd ..
 
-          # Build Redis
-          make BUILD_TLS=yes CFLAGS="-Wno-char-subscripts -O0" -j$(nproc)
+          # Build Redis core only. The official release tarball bundles the
+          # Redis 8 modules (RedisJSON, RediSearch, ...), which don't build on
+          # MSYS2; "core" skips them (GitHub's source archive never had them).
+          make BUILD_TLS=yes CFLAGS="-Wno-char-subscripts -O0" -j$(nproc) build core
 
           # Create basic package (without service)
           cd $workspace
