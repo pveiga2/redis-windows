@@ -1,0 +1,120 @@
+name: Debug -O2 crash
+
+# Temporary investigation workflow for the -O2 segfault in unit/bitroar.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/debug-o2-crash.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  bisect:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: both-O2
+            redis_opt: -O2
+            croaring_opt: -O2
+            extra: ''
+          - name: redis-O2-croaring-O0
+            redis_opt: -O2
+            croaring_opt: -O0
+            extra: ''
+          - name: redis-O0-croaring-O2
+            redis_opt: -O0
+            croaring_opt: -O2
+            extra: ''
+          - name: both-O2-no-strict-aliasing
+            redis_opt: -O2
+            croaring_opt: -O2
+            extra: -fno-strict-aliasing
+          - name: both-O1
+            redis_opt: -O1
+            croaring_opt: -O1
+            extra: ''
+    name: bisect (${{ matrix.name }})
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          cache: false
+          update: true
+          install: gcc make pkg-config libopenssl openssl-devel tcl curl procps-ng
+      - name: Fetch source
+        run: |
+          version=$(tr -d '[:space:]' < .github/redis_latest_version.txt)
+          curl -fsSL -o redis.tar.gz "https://download.redis.io/releases/redis-$version.tar.gz"
+          tar -xzf redis.tar.gz && mv "redis-$version" redis-src
+      - name: Build
+        run: |
+          sed -i 's/__GNU_VISIBLE/1/' /usr/include/dlfcn.h
+          cd redis-src
+          sed -i 's/all: \(.*\) module_tests$/all: \1/' src/Makefile
+          # CRoaring's own optimisation level, independent of Redis's.
+          sed -i 's/^OPT = .*/OPT = ${{ matrix.croaring_opt }}/' deps/croaring/Makefile
+          make OPTIMIZATION="${{ matrix.redis_opt }}" CFLAGS="-Wno-char-subscripts ${{ matrix.extra }}" -j$(nproc) build core
+      - name: Run unit/bitroar
+        run: |
+          cd redis-src
+          ./runtest --single unit/bitroar --clients 1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tail -40
+
+  gdb:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          cache: false
+          update: true
+          install: gcc make pkg-config libopenssl openssl-devel tcl curl procps-ng gdb
+      - name: Fetch source
+        run: |
+          version=$(tr -d '[:space:]' < .github/redis_latest_version.txt)
+          curl -fsSL -o redis.tar.gz "https://download.redis.io/releases/redis-$version.tar.gz"
+          tar -xzf redis.tar.gz && mv "redis-$version" redis-src
+      - name: Build -O2 -g
+        run: |
+          sed -i 's/__GNU_VISIBLE/1/' /usr/include/dlfcn.h
+          cd redis-src
+          sed -i 's/all: \(.*\) module_tests$/all: \1/' src/Makefile
+          make CFLAGS="-Wno-char-subscripts -O2 -g -fno-omit-frame-pointer" -j$(nproc) build core
+      - name: Reproduce under gdb
+        run: |
+          cd redis-src
+          cat > gdb.cmds <<'GDB'
+          set pagination off
+          set confirm off
+          handle SIGPIPE nostop noprint pass
+          handle SIGUSR1 nostop noprint pass
+          handle SIGCHLD nostop noprint pass
+          run
+          echo \n===== CRASH =====\n
+          info signals SIGSEGV
+          bt full 30
+          info registers
+          x/16i $pc-32
+          info proc mappings
+          thread apply all bt 20
+          quit
+          GDB
+          gdb -batch -x gdb.cmds --args src/redis-server --port 21111 --save "" \
+            --enable-debug-command yes --appendonly no > ../gdb.log 2>&1 &
+          for i in $(seq 1 60); do src/redis-cli -p 21111 ping 2>/dev/null | grep -q PONG && break; sleep 1; done
+          ./runtest --host 127.0.0.1 --port 21111 --single unit/bitroar --clients 1 2>&1 \
+            | sed 's/\x1b\[[0-9;]*m//g' | tail -30 || true
+          sleep 20
+          echo "================ gdb log ================"
+          cat ../gdb.log | tail -300
