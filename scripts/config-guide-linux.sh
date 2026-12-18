@@ -19,8 +19,9 @@ if [ -z "${CONFIG_GUIDE_IN_CONTAINER:-}" ]; then
   mkdir -p "$out"
   tarball_dir=$(cd "$(dirname "$tarball")" && pwd)
   out_dir=$(cd "$out" && pwd)
-  exec docker run --rm \
-    -e CONFIG_GUIDE_IN_CONTAINER=1 \
+  # As the calling user, so the results belong to them (CI uploads them).
+  exec docker run --rm --user "$(id -u):$(id -g)" \
+    -e CONFIG_GUIDE_IN_CONTAINER=1 -e HOME=/tmp \
     -v "$repo:/repo:ro" -v "$tarball_dir:/src:ro" -v "$out_dir:/out" \
     "$image" bash /repo/scripts/config-guide-linux.sh "$version" "/src/$(basename "$tarball")" /out
 fi
