@@ -382,6 +382,7 @@ jobs:
             '- Built and tested on a GitHub-hosted Windows runner, with every action pinned to a commit and no build caches.'
             '- Toolchain: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in `toolchain/toolchain.lock`, the .NET SDK in `global.json` and NuGet packages in `packages.lock.json` of the tagged commit. `scripts/build-local.ps1` builds with the same versions on any Windows PC.'
             '- `RedisService.exe` (with-Service zip) runs Redis as a Windows service under a low-privilege account, saves on stop, restarts Redis after a crash.'
+            '- Self-contained: needs 64-bit Windows 10 or Windows Server 2016 or later and nothing else (no Visual C++ Redistributable, no .NET runtime, no MSYS2). The Redis programs use only the DLLs in the zip and Windows system DLLs; `RedisService.exe` has the .NET runtime built in.'
             '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service.'
             ''
             '## Known limits'

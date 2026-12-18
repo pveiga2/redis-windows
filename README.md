@@ -15,6 +15,24 @@ redis-server.exe redis.conf
 RedisService.exe run --foreground
 ```
 
+## Requirements
+
+The zips are self-contained: nothing needs to be installed first. No Visual C++ Redistributable, no .NET runtime, no MSYS2 or Cygwin.
+
+- **Windows:** 64-bit Windows 10 or Windows Server 2016 or later (the minimum of the MSYS2 runtime; .NET 10 needs the same or older).
+- **Redis programs** (`redis-server.exe`, `redis-cli.exe`, `redis-benchmark.exe`, `redis-sentinel.exe`, `redis-check-*.exe`) load only DLLs shipped in the same folder plus Windows' own system DLLs. Keep the DLLs next to the exes:
+
+  | Shipped DLL | What it is |
+  |-------------|------------|
+  | `msys-2.0.dll` | MSYS2 runtime (POSIX layer). Uses only Windows system DLLs (`kernel32`, `ntdll`, and at run time `ws2_32`, `advapi32`, `iphlpapi` and similar) |
+  | `msys-crypto-4.dll`, `msys-ssl-4.dll` | OpenSSL, for TLS. Also uses Windows' `crypt32.dll` |
+  | `msys-gcc_s-seh-1.dll` | GCC support library |
+  | `msys-stdc++-6.dll` | C++ library. No shipped program loads it; kept as in upstream packages |
+
+- **`RedisService.exe`** is a self-contained .NET 10 single-file app: the .NET runtime is inside the exe. It uses the Universal C Runtime (`api-ms-win-crt-*.dll`), which is part of Windows 10 and Windows Server 2016 and later, and other Windows system DLLs only.
+
+Checked from the import tables of the 8.12.2 release files.
+
 ## Usage
 
 ### Option 1: RedisService.exe (Recommended)
