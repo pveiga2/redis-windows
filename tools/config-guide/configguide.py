@@ -536,9 +536,13 @@ TEST_VALUES = {
 # Startup tests that would stop the test harness from reaching the server.
 STARTUP_DEFAULT_SKIP = {
     "port": "The test harness always sets its own port.",
+    "bind": "Not started with the default (every interface): test servers listen on 127.0.0.1 only.",
     "replicaof": "Unset by default (not a replica); an empty value is not valid syntax.",
     "preload-file": "Unset by default; an empty value is rejected.",
 }
+
+# Redis's default for bind (CONFIG_DEFAULT_BINDADDR in src/server.h).
+BIND_DEFAULT = "* -::*"
 
 # Lines a startup test needs next to the option under test.
 STARTUP_EXTRA = {
@@ -1403,7 +1407,8 @@ def cmd_verify(args):
     # Baseline: defaults as the built server reports them.
     port = free_port_block()
     ctx.remember_port(port)
-    base = Server(ctx, ctx.new_dir("baseline"), ["port %d" % port], port)
+    # Loopback only, like every test server; the bind default is filled in below.
+    base = Server(ctx, ctx.new_dir("baseline"), ["port %d" % port, "bind 127.0.0.1"], port)
     if not base.start():
         raise SystemExit("Baseline server didn't start: %s" % clean_log(base.output()))
     c = base.client
@@ -1419,6 +1424,8 @@ def cmd_verify(args):
     version_line = [l for l in info.splitlines() if l.startswith("redis_version:")][0].split(":", 1)[1]
     base.stop()
     live["port"] = "6379" if live.get("port") is not None else None
+    # CONFIG_DEFAULT_BINDADDR in src/server.h; the baseline ran with 127.0.0.1.
+    live["bind"] = BIND_DEFAULT if live.get("bind") is not None else None
 
     known = {o["name"] for o in data["options"]} | {o["alias"] for o in data["options"] if o["alias"]}
     unknown = [n for n in listed if n not in known]

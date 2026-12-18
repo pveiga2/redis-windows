@@ -31,7 +31,7 @@ function Invoke-Generator([string[]]$arguments) {
 
 Copy-Item -Force -LiteralPath (Join-Path $Dist 'redis.conf') -Destination (Join-Path $Guide 'redis.conf.packaged')
 Invoke-Generator @('verify', '--options', "$Guide\options.json", '--bin', $Dist, '--platform', 'windows',
-    '--openssl', $openssl, '--out', "$Guide\results-windows.json")
+    '--openssl', $openssl, '--workdir', "$Guide\work", '--out', "$Guide\results-windows.json")
 Invoke-Generator @('render', '--options', "$Guide\options.json", '--windows', "$Guide\results-windows.json",
     '--linux', "$Guide\results-linux.json", '--upstream-conf', "$Guide\redis.conf.upstream",
     '--packaged-conf', "$Guide\redis.conf.packaged", '--out', "$Guide\out\config")
