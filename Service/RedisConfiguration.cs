@@ -3,27 +3,27 @@ using System.Text;
 namespace RedisService.Service;
 
 /// <summary>
-/// Redis 服务配置
+/// Redis service configuration
 /// </summary>
 public class RedisConfiguration
 {
     /// <summary>
-    /// Redis 配置文件路径
+    /// Redis configuration file path
     /// </summary>
     public string ConfigFilePath { get; init; } = "redis.conf";
 
     /// <summary>
-    /// Redis 端口（覆盖配置文件中的设置）
+    /// Redis port (overrides the setting in the config file)
     /// </summary>
     public int? Port { get; init; }
 
     /// <summary>
-    /// Redis 数据目录（覆盖配置文件中的设置）
+    /// Redis data directory (overrides the setting in the config file)
     /// </summary>
     public string? DataDirectory { get; init; }
 
     /// <summary>
-    /// 日志级别（覆盖配置文件中的设置）
+    /// Log level (overrides the setting in the config file)
     /// </summary>
     public string? LogLevel { get; init; }
 
@@ -37,15 +37,15 @@ public class RedisConfiguration
     public const int DefaultGracefulShutdownTimeoutMs = 60_000;
 
     /// <summary>
-    /// 进程启动超时时间（毫秒）
+    /// Process start timeout (milliseconds)
     /// </summary>
     public int ProcessStartTimeoutMs { get; init; } = 3000;
 
     /// <summary>
-    /// 将 Windows 路径转换为 Cygwin/MSYS2 风格路径
+    /// Convert a Windows path to a Cygwin/MSYS2-style path
     /// </summary>
-    /// <param name="windowsPath">Windows 路径</param>
-    /// <returns>Cygwin 风格路径 (如 /cygdrive/c/path)</returns>
+    /// <param name="windowsPath">Windows path</param>
+    /// <returns>Cygwin-style path (e.g. /cygdrive/c/path)</returns>
     public static string ToCygwinPath(string windowsPath)
     {
         var path = Path.GetFullPath(windowsPath);
@@ -65,7 +65,7 @@ public class RedisConfiguration
     }
 
     /// <summary>
-    /// 获取 Cygwin 风格的配置文件路径
+    /// Get the config file path in Cygwin style
     /// </summary>
     public string GetCygwinConfigPath()
     {
@@ -73,7 +73,7 @@ public class RedisConfiguration
     }
 
     /// <summary>
-    /// 获取 Cygwin 风格的数据目录路径
+    /// Get the data directory path in Cygwin style
     /// </summary>
     public string? GetCygwinDataDirectory()
     {
@@ -81,16 +81,16 @@ public class RedisConfiguration
     }
 
     /// <summary>
-    /// 构建 redis-server 命令行参数
+    /// Build the redis-server command-line arguments
     /// </summary>
     public string BuildArguments()
     {
         var args = new StringBuilder();
 
-        // 配置文件（必需，用于 Cygwin 路径）
+        // Config file (required; uses the Cygwin path)
         args.Append($"\"{GetCygwinConfigPath()}\"");
 
-        // 覆盖选项
+        // Override options
         if (Port.HasValue)
             args.Append($" --port {Port.Value}");
 
