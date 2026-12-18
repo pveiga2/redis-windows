@@ -134,6 +134,13 @@ jobs:
             cp "${dlls[0]}" ${{ env.REDIS_DIST }}-msys2
           done
           sed -i 's/pidfile \/var\/run/pidfile ./' ${{ env.REDIS_DIST }}-msys2/redis.conf
+          # The release tarball's redis.conf loads the bundled modules, which
+          # we don't build; comment those lines out so Redis can start.
+          sed -i 's/^loadmodule /# loadmodule /' ${{ env.REDIS_DIST }}-msys2/redis.conf
+          if grep -q '^loadmodule ' ${{ env.REDIS_DIST }}-msys2/redis.conf; then
+            echo "redis.conf still loads modules" >&2
+            exit 1
+          fi
           zip -q -r ${{ env.REDIS_DIST }}-msys2.zip ${{ env.REDIS_DIST }}-msys2
 
           # Create service package (with RedisService.exe)
