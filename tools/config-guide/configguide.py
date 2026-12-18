@@ -35,6 +35,66 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+# Windows socket errors in fixed English words: Windows' own messages follow the
+# PC's display language, which would make the guide differ between machines.
+WINSOCK_ERRORS = {
+    10035: "WSAEWOULDBLOCK", 10038: "WSAENOTSOCK", 10047: "WSAEAFNOSUPPORT",
+    10048: "WSAEADDRINUSE", 10049: "WSAEADDRNOTAVAIL", 10053: "WSAECONNABORTED",
+    10054: "WSAECONNRESET (connection reset by peer)", 10055: "WSAENOBUFS (no buffer space available)",
+    10057: "WSAENOTCONN", 10060: "WSAETIMEDOUT (timed out)",
+    10061: "WSAECONNREFUSED (connection refused)",
+}
+
+
+def os_error_text(e):
+    """Text for an OSError that is the same on every PC (see WINSOCK_ERRORS)."""
+    code = getattr(e, "winerror", None)
+    if os.name == "nt" and code:
+        return WINSOCK_ERRORS.get(code, "Windows error %d" % code)
+    return e.strerror or str(e)
+
+
+def winsock_unix_ping(path):
+    """PING over AF_UNIX with Winsock directly (CPython has no AF_UNIX on Windows)."""
+    import ctypes
+    ws2 = ctypes.WinDLL("ws2_32")
+    sock_t = ctypes.c_size_t
+    ws2.socket.restype = sock_t
+    ws2.socket.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    for name, args in (("connect", [sock_t, ctypes.c_void_p, ctypes.c_int]),
+                       ("send", [sock_t, ctypes.c_char_p, ctypes.c_int, ctypes.c_int]),
+                       ("recv", [sock_t, ctypes.c_void_p, ctypes.c_int, ctypes.c_int]),
+                       ("setsockopt", [sock_t, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]),
+                       ("closesocket", [sock_t])):
+        getattr(ws2, name).argtypes = args
+
+    def failed(call):
+        code = ws2.WSAGetLastError()
+        return "failed: %s: %s" % (call, WINSOCK_ERRORS.get(code, "Windows error %d" % code))
+
+    class SockaddrUn(ctypes.Structure):
+        _fields_ = [("sun_family", ctypes.c_ushort), ("sun_path", ctypes.c_char * 108)]
+
+    socket.socket().close()  # makes sure Winsock is started
+    s = ws2.socket(1, 1, 0)  # AF_UNIX, SOCK_STREAM
+    if s == ctypes.c_size_t(-1).value:
+        return failed("socket")
+    try:
+        timeout_ms = ctypes.c_uint32(5000)
+        ws2.setsockopt(s, 0xFFFF, 0x1006, ctypes.byref(timeout_ms), 4)  # SOL_SOCKET, SO_RCVTIMEO
+        addr = SockaddrUn(1, os.fsencode(path))
+        if ws2.connect(s, ctypes.byref(addr), ctypes.sizeof(addr)) != 0:
+            return failed("connect")
+        if ws2.send(s, b"PING\r\n", 6, 0) != 6:
+            return failed("send")
+        buf = ctypes.create_string_buffer(100)
+        n = ws2.recv(s, buf, 100, 0)
+        if n <= 0:
+            return failed("recv") if n < 0 else "no reply"
+        return buf.raw[:n].decode("ascii", "replace").strip() or "no reply"
+    finally:
+        ws2.closesocket(s)
+
 # ---------------------------------------------------------------------------
 # extract
 # ---------------------------------------------------------------------------
@@ -890,7 +950,7 @@ def probe_server(ctx, label, extra, fn, password=None):
             return {"ok": False, "summary": "server did not start", "details": clean_log(srv.output())}
         return fn(srv, port)
     except (OSError, ConnectionError) as e:
-        return {"ok": False, "summary": "connection lost: %s" % e, "details": clean_log(srv.output())}
+        return {"ok": False, "summary": "connection lost: %s" % os_error_text(e), "details": clean_log(srv.output())}
     finally:
         srv.stop()
 
@@ -993,7 +1053,7 @@ def probe_connections(ctx):
                         times.append((time.perf_counter() - t0) * 1000)
                     latency.append((len(socks), sorted(times)[10]))
         except OSError as e:
-            error = "connection %d: %s" % (len(socks), e.strerror or e)
+            error = "connection %d: %s" % (len(socks), os_error_text(e))
         try:
             alive = srv.client.call("PING") == "PONG"
         except (OSError, ConnectionError):
@@ -1034,24 +1094,11 @@ def probe_unixsocket(ctx):
                 s.sendall(b"PING\r\n")
                 native = s.recv(100).decode().strip() or "no reply"
             except OSError as e:
-                native = "failed: %s" % (e.strerror or e)
+                native = "failed: %s" % os_error_text(e)
             finally:
                 s.close()
-        elif os.name == "nt" and shutil.which("pwsh"):
-            # CPython has no AF_UNIX on Windows; .NET does (Windows 10 1803+).
-            script = ("$s = [System.Net.Sockets.Socket]::new([System.Net.Sockets.AddressFamily]::Unix, "
-                      "[System.Net.Sockets.SocketType]::Stream, [System.Net.Sockets.ProtocolType]::Unspecified); "
-                      "try { $s.ReceiveTimeout = 5000; $s.Connect([System.Net.Sockets.UnixDomainSocketEndPoint]::new('%s')); "
-                      "[void]$s.Send([Text.Encoding]::ASCII.GetBytes(\"PING`r`n\")); $b = [byte[]]::new(100); "
-                      "$n = $s.Receive($b); [Text.Encoding]::ASCII.GetString($b, 0, $n).Trim() } "
-                      "catch { 'failed: ' + $_.Exception.InnerException.Message + $_.Exception.Message } finally { $s.Dispose() }"
-                      % sock.replace("'", "''"))
-            try:
-                p = subprocess.run(["pwsh", "-NoProfile", "-Command", script], capture_output=True, timeout=30)
-                native = ((p.stdout + p.stderr).decode("utf-8", "replace").strip().splitlines() or ["no output"])[-1]
-                native = re.sub(r"Exception calling.*$", "", native.replace(sock, "")).strip(" .")
-            except subprocess.TimeoutExpired:
-                native = "failed: timed out"
+        elif os.name == "nt":
+            native = winsock_unix_ping(sock)
         else:
             native = "not tried (no AF_UNIX client available)"
         details.append("Native (non-MSYS2) client on the socket file: %s" % native)
@@ -1323,8 +1370,8 @@ PROBES = [
 ]
 
 
-def make_tls_files(tls_dir):
-    openssl = shutil.which("openssl")
+def make_tls_files(tls_dir, openssl=None):
+    openssl = openssl or shutil.which("openssl")
     if not openssl:
         return None
     os.makedirs(tls_dir, exist_ok=True)
@@ -1349,7 +1396,7 @@ def cmd_verify(args):
         os.makedirs(args.workdir, exist_ok=True)
     # The "redis-guide-" prefix is how normalize() finds the folder in values.
     tmp = tempfile.mkdtemp(prefix="redis-guide-", dir=args.workdir and os.path.abspath(args.workdir))
-    tls_dir = None if args.no_tls else make_tls_files(os.path.join(tmp, "tls"))
+    tls_dir = None if args.no_tls else make_tls_files(os.path.join(tmp, "tls"), args.openssl)
     ctx = Context(args.bin, args.platform, tmp, tls_dir)
     started = time.time()
 
@@ -1419,7 +1466,7 @@ def cmd_verify(args):
         try:
             probes[name] = fn(ctx)
         except Exception as e:  # a broken probe is a finding, not a crash
-            probes[name] = {"ok": False, "summary": "probe error: %s: %s" % (type(e).__name__, e)}
+            probes[name] = {"ok": False, "summary": "probe error: %s: %s" % (type(e).__name__, os_error_text(e) if isinstance(e, OSError) else e)}
         print("probe %-18s %s" % (name, probes[name]["summary"]))
 
     out = {
@@ -1966,6 +2013,7 @@ if __name__ == "__main__":
     p.add_argument("--workdir", help="scratch folder (default: a new temp folder)")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--no-tls", action="store_true")
+    p.add_argument("--openssl", help="openssl program for the test certificates (default: the one on PATH)")
     p.add_argument("--keep", action="store_true", help="keep the scratch folder")
     p.set_defaults(func=cmd_verify)
     p = sub.add_parser("render")
