@@ -74,8 +74,17 @@ jobs:
           # "connection abort" instead, which aborts the whole run. Same
           # on -O0 and -O2, so it is skipped in both runs too.
           # Module API tests need the test modules, which the release build
-          # doesn't build, so tests tagged "modules" are left out.
-          ./runtest --clients 4 --timeout 1200 --tags -modules --skipunit unit/acl \
+          # doesn't build. Tests tagged "modules" are left out, and so is any
+          # unit that loads a test module outside a tagged test (such a
+          # server fails to start and aborts the run), in both runs.
+          skip=()
+          for f in $(grep -rlE 'tests/modules/|\$testmodule' tests/unit tests/integration | sort); do
+            u=${f#tests/}; u=${u%.tcl}
+            skip+=(--skipunit "$u")
+          done
+          echo "Units skipped for missing test modules: $(( ${#skip[@]} / 2 ))"
+          printf '%s\n' "${skip[@]}" | grep -v -- --skipunit || true
+          ./runtest --clients 4 --timeout 1200 --tags -modules --skipunit unit/acl "${skip[@]}" \
             --skiptest '/^Protocol desync regression test' 2>&1 \
             | sed 's/\x1b\[[0-9;]*m//g' | tee ../test-output.txt || true
           grep -E '^\[(err|exception)\]' ../test-output.txt | sed 's/ in [^ ]*$//' | sort -u > ../failures.txt || true
