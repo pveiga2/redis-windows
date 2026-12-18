@@ -1,0 +1,101 @@
+name: Redis Test Suite
+
+# Runs Redis's own test suite on MSYS2 builds made with the old flags (-O0)
+# and the release flags (-O2), then fails if the -O2 build has any test
+# failure the -O0 build doesn't. Some upstream tests may fail on Windows
+# regardless of flags; comparing the two keeps those from hiding real
+# regressions caused by optimisation.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-redis.yml'
+      - '.github/workflows/test-suite.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: [O0, O2]
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          cache: false
+          update: true
+          install: gcc make pkg-config libopenssl openssl-devel tcl curl
+
+      - name: Download and verify Redis source
+        run: |
+          version=$(tr -d '[:space:]' < .github/redis_latest_version.txt)
+          tarball="redis-$version.tar.gz"
+          curl -fsSL -o "$tarball" "https://download.redis.io/releases/$tarball"
+          expected=$(curl -fsSL https://raw.githubusercontent.com/redis/redis-hashes/master/README \
+            | awk -v t="$tarball" '$1 == "hash" && $2 == t && $3 == "sha256" {print $4; exit}')
+          [ -n "$expected" ] || { echo "No published SHA-256 for $tarball" >&2; exit 1; }
+          echo "$expected  $tarball" | sha256sum -c -
+          tar -xzf "$tarball"
+          mv "redis-$version" redis-src
+
+      - name: Build (-${{ matrix.opt }})
+        run: |
+          # Same source edits as the release build.
+          sed -i 's/__GNU_VISIBLE/1/' /usr/include/dlfcn.h
+          cd redis-src
+          sed -i 's/all: \(.*\) module_tests$/all: \1/' src/Makefile
+          make BUILD_TLS=yes CFLAGS="-Wno-char-subscripts -${{ matrix.opt }}" -j$(nproc) build core
+
+      - name: Run test suite
+        run: |
+          cd redis-src
+          # Test failures don't stop this step; the compare job judges them.
+          # Plain runtest; module API tests live in runtest-moduleapi and
+          # need the test modules, which the release build doesn't build.
+          ./runtest --clients 4 --timeout 1200 2>&1 \
+            | sed 's/\x1b\[[0-9;]*m//g' | tee ../test-output.txt || true
+          grep -E '^\[(err|exception)\]' ../test-output.txt | sed 's/ in [^ ]*$//' | sort -u > ../failures.txt || true
+          grep -E '^\[ok\]' ../test-output.txt | wc -l > ../ok-count.txt
+          echo "Passed: $(cat ../ok-count.txt)  Failed: $(wc -l < ../failures.txt)"
+          cat ../failures.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: test-results-${{ matrix.opt }}
+          path: |
+            test-output.txt
+            failures.txt
+            ok-count.txt
+
+  compare:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - name: Compare -O2 against -O0
+        run: |
+          for o in O0 O2; do
+            echo "-$o: $(cat test-results-$o/ok-count.txt) passed, $(wc -l < test-results-$o/failures.txt) failed"
+          done
+          if [ "$(cat test-results-O2/ok-count.txt)" -lt 100 ]; then
+            echo "The -O2 test run did not get far enough to judge." >&2
+            exit 1
+          fi
+          comm -13 test-results-O0/failures.txt test-results-O2/failures.txt > new-failures.txt
+          if [ -s new-failures.txt ]; then
+            echo "Failures only with -O2:"
+            cat new-failures.txt
+            exit 1
+          fi
+          echo "No test fails with -O2 that passes with -O0."

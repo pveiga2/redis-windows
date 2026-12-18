@@ -118,7 +118,7 @@ jobs:
           # Build Redis core only. The official release tarball bundles the
           # Redis 8 modules (RedisJSON, RediSearch, ...), which don't build on
           # MSYS2; "core" skips them (GitHub's source archive never had them).
-          make BUILD_TLS=yes CFLAGS="-Wno-char-subscripts -O0" -j$(nproc) build core
+          make BUILD_TLS=yes CFLAGS="-Wno-char-subscripts -O2" -j$(nproc) build core
 
           # Create basic package (without service)
           cd $workspace
