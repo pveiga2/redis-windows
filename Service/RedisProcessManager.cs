@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using RedisService.Logging;
 
 namespace RedisService.Service;
 
@@ -16,6 +17,8 @@ public class RedisProcessManager : IDisposable
     private volatile bool _stopping;
     private Task<string>? _cliStdout;
     private Task<string>? _cliStderr;
+    private RollingLogFile? _stdoutLog;
+    private RollingLogFile? _stderrLog;
 
     /// <summary>
     /// Process exit event
@@ -65,6 +68,8 @@ public class RedisProcessManager : IDisposable
 
             var arguments = _config.BuildArguments();
             _logger?.LogInformation("Starting Redis: {Path} {Args}", redisServerPath, arguments);
+
+            OpenOutputLogs();
 
             var startInfo = new ProcessStartInfo(redisServerPath, arguments)
             {
@@ -160,6 +165,10 @@ public class RedisProcessManager : IDisposable
         {
             await LogCliResultAsync(cli);
         }
+
+        // Let the stdout/stderr readers drain Redis's last lines (its
+        // shutdown messages) into the log files before they are closed.
+        try { process.WaitForExit(2000); } catch { }
 
         CleanupProcess();
     }
@@ -297,9 +306,50 @@ public class RedisProcessManager : IDisposable
         CleanupProcess();
     }
 
+    /// <summary>
+    /// Opens &lt;name&gt;.out.log and &lt;name&gt;.err.log when file logging is
+    /// on. Opening applies the log mode (e.g. "roll" moves the previous run's
+    /// files to *.old), so this runs once per start, like WinSW.
+    /// </summary>
+    private void OpenOutputLogs()
+    {
+        CloseOutputLogs();
+
+        var log = _config.Log;
+        if (log == null || !log.WritesRedisOutput)
+            return;
+
+        try
+        {
+            _stdoutLog = log.OpenRedisStdout();
+            _stderrLog = log.OpenRedisStderr();
+            _logger?.LogInformation("Redis output goes to {Out} and {Err} (log mode {Mode})",
+                _stdoutLog.Path, _stderrLog.Path, LogSettings.FormatMode(log.Mode));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger?.LogError(ex, "Cannot open the Redis output log files in {Directory}; Redis output goes to the wrapper log instead", log.Directory);
+            CloseOutputLogs();
+        }
+    }
+
+    private void CloseOutputLogs()
+    {
+        _stdoutLog?.Dispose();
+        _stdoutLog = null;
+        _stderrLog?.Dispose();
+        _stderrLog = null;
+    }
+
     private void OnOutputDataReceived(object sender, DataReceivedEventArgs e)
     {
-        if (!string.IsNullOrEmpty(e.Data))
+        if (e.Data == null)
+            return;
+
+        if (TryWrite(_stdoutLog, e.Data))
+            return;
+
+        if (e.Data.Length > 0)
         {
             _logger?.LogInformation("[Redis] {Data}", e.Data);
         }
@@ -307,9 +357,30 @@ public class RedisProcessManager : IDisposable
 
     private void OnErrorDataReceived(object sender, DataReceivedEventArgs e)
     {
-        if (!string.IsNullOrEmpty(e.Data))
+        if (e.Data == null)
+            return;
+
+        // stderr also goes to the logger, so errors reach the event log too.
+        TryWrite(_stderrLog, e.Data);
+        if (e.Data.Length > 0)
         {
             _logger?.LogError("[Redis] {Data}", e.Data);
+        }
+    }
+
+    private static bool TryWrite(RollingLogFile? file, string line)
+    {
+        if (file == null)
+            return false;
+
+        try
+        {
+            file.WriteLine(line);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
         }
     }
 
@@ -327,6 +398,8 @@ public class RedisProcessManager : IDisposable
             catch { }
             _redisProcess = null;
         }
+
+        CloseOutputLogs();
     }
 
     public void Dispose()

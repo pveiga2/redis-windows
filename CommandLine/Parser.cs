@@ -1,3 +1,5 @@
+using RedisService.Logging;
+
 namespace RedisService.CommandLine;
 
 /// <summary>
@@ -66,7 +68,14 @@ public static class CommandLineParser
                 case "--start-mode":
                     if (i + 1 < args.Length)
                     {
-                        options.StartMode = args[++i].ToLowerInvariant();
+                        options.StartMode = ParseStartMode(args[++i]);
+                    }
+                    break;
+
+                case "--restart-delays":
+                    if (i + 1 < args.Length)
+                    {
+                        options.RestartDelaysSeconds = ParseRestartDelays(args[++i]);
                     }
                     break;
 
@@ -161,12 +170,86 @@ public static class CommandLineParser
                     }
                     break;
 
+                case "--log-dir":
+                    if (i + 1 < args.Length)
+                    {
+                        options.LogDirectory = args[++i];
+                    }
+                    break;
+
+                case "--log-mode":
+                    if (i + 1 < args.Length)
+                    {
+                        options.LogMode = LogSettings.ParseMode(args[++i]);
+                    }
+                    break;
+
+                case "--log-size":
+                    if (i + 1 < args.Length)
+                    {
+                        options.LogSizeKB = ParsePositive(args[++i], "--log-size");
+                    }
+                    break;
+
+                case "--log-keep":
+                    if (i + 1 < args.Length)
+                    {
+                        options.LogKeepFiles = ParsePositive(args[++i], "--log-keep");
+                    }
+                    break;
+
+                case "--log-name":
+                    if (i + 1 < args.Length)
+                    {
+                        options.LogName = args[++i];
+                    }
+                    break;
+
                 case "-f":
                 case "--foreground":
                     options.Foreground = true;
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// Accepts auto, delayed-auto (also "delayed"), manual and disabled.
+    /// </summary>
+    public static string ParseStartMode(string value)
+    {
+        return value.ToLowerInvariant() switch
+        {
+            "auto" or "automatic" => "auto",
+            "delayed-auto" or "delayed" or "auto-delayed" => "delayed-auto",
+            "manual" or "demand" => "manual",
+            "disabled" => "disabled",
+            _ => throw new ArgumentException($"Unknown start mode '{value}'. Use auto, delayed-auto, manual or disabled.")
+        };
+    }
+
+    /// <summary>
+    /// Parses "120,300" into restart delays in seconds; "none" means no
+    /// automatic restart.
+    /// </summary>
+    public static int[] ParseRestartDelays(string value)
+    {
+        if (string.Equals(value, "none", StringComparison.OrdinalIgnoreCase))
+            return [];
+
+        return value
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => int.TryParse(part, out var seconds) && seconds >= 0
+                ? seconds
+                : throw new ArgumentException($"Invalid --restart-delays value '{value}'. Use seconds separated by commas, e.g. 120,300, or none."))
+            .ToArray();
+    }
+
+    private static int ParsePositive(string value, string option)
+    {
+        return int.TryParse(value, out var number) && number > 0
+            ? number
+            : throw new ArgumentException($"{option} needs a positive whole number, got '{value}'.");
     }
 
     private static bool HasFlag(string[] args, params string[] flags)
@@ -195,11 +278,20 @@ Options:
   --dir <DIRECTORY>        Override the Redis data directory
   --loglevel <LEVEL>       Log level (debug, verbose, notice, warning)
   --shutdown-timeout <SEC> Seconds to wait on stop for Redis to save and exit (default: 60)
+  --log-dir <DIRECTORY>    Write log files there: <name>.wrapper.log (this wrapper),
+                           <name>.out.log and <name>.err.log (Redis stdout/stderr)
+  --log-mode <MODE>        append, reset, roll (previous files kept as *.old),
+                           roll-by-size or none (default: roll-by-size)
+  --log-size <KB>          Size at which roll-by-size starts a new file (default: 10240)
+  --log-keep <N>           Rolled files to keep (default: 8)
+  --log-name <NAME>        Log file name prefix (default: the service name)
   -f, --foreground         Run in the foreground
   --service-name <NAME>    Service name (default: Redis)
   --display-name <NAME>    Service display name
   --description <TEXT>     Service description
-  --start-mode <MODE>      Start type: auto, manual (default: auto)
+  --start-mode <MODE>      Start type: auto, delayed-auto, manual, disabled (default: auto)
+  --restart-delays <S,..>  Seconds before each restart after a failure; the last one
+                           repeats (default: 5,10,30; none to turn restarts off)
   --account <NAME>         Service account (default: NT SERVICE\<service name>;
                            LocalSystem for the old, fully privileged behaviour)
   --password <PASSWORD>    Password for --account, only for a regular user
@@ -208,6 +300,7 @@ Options:
 
 Examples:
   RedisService.exe install -c redis.conf --port 6380
+  RedisService.exe install -c redis.conf --start-mode delayed-auto --log-dir ..\logs
   RedisService.exe run --foreground
   RedisService.exe uninstall
   RedisService.exe uninstall --service-name MyRedis

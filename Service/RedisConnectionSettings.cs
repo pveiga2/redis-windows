@@ -2,8 +2,9 @@ namespace RedisService.Service;
 
 /// <summary>
 /// The settings redis-cli needs to reach the local server for SHUTDOWN, read
-/// from redis.conf: host (from "bind"), port and password ("requirepass").
-/// Only the given file is read; "include" directives are not followed.
+/// from redis.conf: host (from "bind"), port and password ("requirepass"),
+/// plus the "dir" and "logfile" paths the service account must be able to
+/// write. Only the given file is read; "include" directives are not followed.
 /// </summary>
 public sealed class RedisConnectionSettings
 {
@@ -11,11 +12,19 @@ public sealed class RedisConnectionSettings
     public int Port { get; init; } = 6379;
     public string? Password { get; init; }
 
+    /// <summary>The "dir" value as written in redis.conf, or null.</summary>
+    public string? Dir { get; init; }
+
+    /// <summary>The "logfile" value as written in redis.conf, or null/empty for stdout.</summary>
+    public string? LogFile { get; init; }
+
     public static RedisConnectionSettings FromConfigFile(string configFilePath)
     {
         string? host = null;
         int port = 6379;
         string? password = null;
+        string? dir = null;
+        string? logFile = null;
 
         if (File.Exists(configFilePath))
         {
@@ -37,6 +46,12 @@ public sealed class RedisConnectionSettings
                     case "bind":
                         host = PickConnectHost(tokens.Skip(1));
                         break;
+                    case "dir":
+                        dir = tokens[1];
+                        break;
+                    case "logfile":
+                        logFile = tokens[1];
+                        break;
                 }
             }
         }
@@ -45,7 +60,9 @@ public sealed class RedisConnectionSettings
         {
             Host = host ?? "127.0.0.1",
             Port = port,
-            Password = password
+            Password = password,
+            Dir = dir,
+            LogFile = logFile
         };
     }
 
