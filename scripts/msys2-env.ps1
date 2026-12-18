@@ -43,21 +43,21 @@ $PackageMirrors = @(
 )
 
 function Read-Lock([string]$path) {
-    $lock = @{ Packages = [ordered]@{}; Installer = $null; MSystem = $null }
+    $result = @{ Packages = [ordered]@{}; Installer = $null; MSystem = $null }
     foreach ($raw in Get-Content -LiteralPath $path) {
         $line = $raw.Trim()
         if ($line -eq '' -or $line.StartsWith('#')) { continue }
         $f = $line -split '\s+'
         switch ($f[0]) {
-            'msystem' { $lock.MSystem = $f[1] }
-            'msys2-installer' { $lock.Installer = @{ Tag = $f[1]; File = $f[2]; Sha256 = $f[3] } }
-            'msys2-package' { $lock.Packages[$f[1]] = @{ Version = $f[2]; File = $f[3]; Sha256 = $f[4] } }
+            'msystem' { $result.MSystem = $f[1] }
+            'msys2-installer' { $result.Installer = @{ Tag = $f[1]; File = $f[2]; Sha256 = $f[3] } }
+            'msys2-package' { $result.Packages[$f[1]] = @{ Version = $f[2]; File = $f[3]; Sha256 = $f[4] } }
         }
     }
-    if (-not $lock.Installer -or -not $lock.MSystem -or $lock.Packages.Count -eq 0) {
+    if (-not $result.Installer -or -not $result.MSystem -or $result.Packages.Count -eq 0) {
         throw "$path has no msystem, msys2-installer or msys2-package lines"
     }
-    return $lock
+    return $result
 }
 
 function Get-Sha256([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLower() }
@@ -103,16 +103,16 @@ function Get-Installed {
     return $installed
 }
 
-function Assert-MatchesLock($lock) {
+function Assert-MatchesLock($pins) {
     $installed = Get-Installed
     $problems = @()
-    foreach ($name in $lock.Packages.Keys) {
-        $want = $lock.Packages[$name].Version
+    foreach ($name in $pins.Packages.Keys) {
+        $want = $pins.Packages[$name].Version
         if (-not $installed.Contains($name)) { $problems += "missing  $name $want" }
         elseif ($installed[$name] -ne $want) { $problems += "version  $name $($installed[$name]) (lock: $want)" }
     }
     foreach ($name in $installed.Keys) {
-        if (-not $lock.Packages.Contains($name)) { $problems += "extra    $name $($installed[$name])" }
+        if (-not $pins.Packages.Contains($name)) { $problems += "extra    $name $($installed[$name])" }
     }
     if ($problems) {
         $problems | ForEach-Object { Write-Host "  $_" }
@@ -121,20 +121,22 @@ function Assert-MatchesLock($lock) {
     Write-Host "MSYS2 at $Root matches the lock: $($installed.Count) packages, same versions."
 }
 
-$lock = Read-Lock $Lock
+# Not $lock: PowerShell names are case-insensitive, and the [string] $Lock
+# parameter would turn the table into a string.
+$pins = Read-Lock $Lock
 $Root = [IO.Path]::GetFullPath($Root)
 $Cache = [IO.Path]::GetFullPath($Cache)
 New-Item -ItemType Directory -Force -Path $Cache | Out-Null
 
 if (Test-Path -LiteralPath (Join-Path $Root 'usr\bin\bash.exe')) {
-    Assert-MatchesLock $lock
+    Assert-MatchesLock $pins
     return
 }
 if (Test-Path -LiteralPath $Root) { throw "$Root exists but has no MSYS2 in it; remove it first" }
 
 # 1. Installer (7-Zip self-extracting archive of the msys64 folder).
-$installer = Join-Path $Cache $lock.Installer.File
-Get-Pinned @("https://github.com/msys2/msys2-installer/releases/download/$($lock.Installer.Tag)/$($lock.Installer.File)") $installer $lock.Installer.Sha256
+$installer = Join-Path $Cache $pins.Installer.File
+Get-Pinned @("https://github.com/msys2/msys2-installer/releases/download/$($pins.Installer.Tag)/$($pins.Installer.File)") $installer $pins.Installer.Sha256
 
 # 2. Extract to a sibling folder, then move msys64 into place.
 $parent = Split-Path -Parent $Root
@@ -153,12 +155,12 @@ Invoke-Msys 'true'
 
 # 3. Locked packages the installer doesn't already have at the locked version.
 $installed = Get-Installed
-$needed = @($lock.Packages.Keys | Where-Object { $installed[$_] -ne $lock.Packages[$_].Version })
+$needed = @($pins.Packages.Keys | Where-Object { $installed[$_] -ne $pins.Packages[$_].Version })
 $pkgDir = Join-Path $Root 'var\cache\pacman\pkg'
 New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
 $files = @()
 foreach ($name in $needed) {
-    $p = $lock.Packages[$name]
+    $p = $pins.Packages[$name]
     $cached = Join-Path $Cache $p.File
     Get-Pinned ($PackageMirrors | ForEach-Object { "$_/$([Uri]::EscapeDataString($p.File))" }) $cached $p.Sha256
     Copy-Item -Force -LiteralPath $cached -Destination $pkgDir
@@ -172,4 +174,4 @@ if ($files) {
 }
 
 # 4.
-Assert-MatchesLock $lock
+Assert-MatchesLock $pins
