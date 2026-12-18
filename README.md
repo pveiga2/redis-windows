@@ -141,6 +141,12 @@ Or use `RedisService.exe` which handles path conversion automatically.
 
 English | [简体中文](README.zh_CN.md)
 
+## Acknowledgements
+
+This fork builds on the work of the [redis-windows](https://github.com/redis-windows/redis-windows) maintainers. Code comments and messages were translated to English for our operations team. Thank you!
+
+本仓库 fork 自 [redis-windows](https://github.com/redis-windows/redis-windows)，建立在原维护者的工作之上。为方便我们的运维团队阅读，代码注释和提示信息已翻译为英文。衷心感谢！
+
 ## Disclaimer
 
 This project is not affiliated with, endorsed by, or sponsored by Redis Ltd. The license provided here applies only to this repository, not to the official Redis project.

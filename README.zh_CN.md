@@ -141,6 +141,10 @@ redis-server.exe /cygdrive/c/config/redis.conf
 
 [English](README.md) | 简体中文
 
+## 致谢
+
+本仓库 fork 自 [redis-windows](https://github.com/redis-windows/redis-windows)，建立在原维护者的工作之上。为方便我们的运维团队阅读，代码注释和提示信息已翻译为英文。衷心感谢！
+
 ## 免责声明
 
 本项目与 Redis Ltd. 无关。提供的许可证仅适用于本仓库内容，不适用于官方 Redis 项目。
