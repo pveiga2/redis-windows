@@ -36,11 +36,12 @@
 
 	<ItemGroup>
 		<!-- docs/ and tools/ hold the configuration guide and its generator, toolchain/ and
-		     scripts/ the build pins and scripts, assets/ the icon (embedded, not shipped), the json files the SDK and NuGet pins:
+		     scripts/ the build pins and scripts, assets/ the icon (embedded, not shipped),
+		     RedisManager/ the separate RedisManager.exe project, the json files the SDK and NuGet pins:
 		     none of them are service files. -->
-		<Compile Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**" />
-		<Content Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;global.json;packages.lock.json" />
-		<None Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;global.json;packages.lock.json" />
+		<Compile Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;RedisManager/**" />
+		<Content Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;RedisManager/**;global.json;packages.lock.json" />
+		<None Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;RedisManager/**;global.json;packages.lock.json" />
 	</ItemGroup>
 
 	<!-- Recorded in the exe for "RedisService.exe version": the Redis version,

@@ -8,9 +8,9 @@
     - scripts/msys2-env.ps1 / build-msys2.ps1 / build-msys2.sh: MSYS2 installer
       and packages from toolchain/toolchain.lock, checked by SHA-256, then the
       Redis build and packaging.
-    - dotnet publish of RedisService.exe with the SDK from global.json and the
-      packages from packages.lock.json (the SDK must be installed; any other
-      version is refused).
+    - dotnet publish of RedisService.exe and RedisManager.exe with the SDK from
+      global.json and the packages from packages.lock.json (the SDK must be
+      installed; any other version is refused).
     - with -Guide: the configuration guide with the pinned Python
       (scripts/python-env.ps1) and the pinned openssl. The Linux reference
       results come from docs/config/data (CI makes them in the pinned
@@ -33,9 +33,9 @@
 
   Everything is kept under -Workspace (default: the folder that holds this
   checkout). Output, in <workspace>\work\build-<version>\:
-    Redis-<version>-Windows-x64-msys2-with-Service\   the exes, DLLs, redis.conf
-                                                      and RedisService.exe
-    Redis-<version>-Windows-x64-msys2\                the same without RedisService.exe
+    Redis-<version>-Windows-x64-msys2-with-Service\   the exes, DLLs, redis.conf,
+                                                      RedisService.exe and RedisManager.exe
+    Redis-<version>-Windows-x64-msys2\                the same without those two
     Redis-<version>-Windows-x64-msys2*.zip            both, zipped like the release zips
     SHA256SUMS, sections.txt, toolchain-report.txt    hashes, per-section hashes,
                                                       package versions used
@@ -54,8 +54,8 @@ param(
     [string]$Workspace = '',
     [switch]$Guide,
     [switch]$CompareRelease,
-    # Skip RedisService.exe (and so the with-Service package), e.g. when the
-    # .NET SDK from global.json isn't installed.
+    # Skip RedisService.exe and RedisManager.exe (and so the with-Service
+    # package), e.g. when the .NET SDK from global.json isn't installed.
     [switch]$NoService,
     [switch]$Test,
     [switch]$ServiceTests,
@@ -124,7 +124,8 @@ if (-not (Test-Path -LiteralPath $tarball) -or (Get-Sha256 $tarball) -ne $expect
 if ((Get-Sha256 $tarball) -ne $expected) { throw "SHA-256 mismatch for $tarball (expected $expected)" }
 Write-Host "Source tarball OK: $expected"
 
-# 2. RedisService.exe: SDK from global.json, packages from packages.lock.json.
+# 2. RedisService.exe and RedisManager.exe: SDK from global.json, packages from
+#    packages.lock.json (RedisManager\packages.lock.json for RedisManager.exe).
 #    The .NET home, NuGet packages and caches stay inside the workspace.
 $env:DOTNET_CLI_HOME = Join-Path $Workspace '_cache\dotnet-home'
 $env:NUGET_PACKAGES = Join-Path $Workspace '_cache\nuget'
@@ -140,7 +141,8 @@ if (-not $NoService) {
     Push-Location $repoRoot
     try {
         Invoke-Native { dotnet --version } 'dotnet --version (is the SDK in global.json installed? -NoService skips it)'
-        Invoke-Native { dotnet publish -c Release -r win-x64 --sc -o $publish -p:RedisVersion=$Version } 'dotnet publish'
+        Invoke-Native { dotnet publish RedisService.csproj -c Release -r win-x64 --sc -o $publish -p:RedisVersion=$Version } 'dotnet publish RedisService'
+        Invoke-Native { dotnet publish RedisManager\RedisManager.csproj -c Release -o $publish -p:RedisVersion=$Version } 'dotnet publish RedisManager'
     } finally { Pop-Location }
 }
 

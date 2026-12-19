@@ -12,11 +12,14 @@ redis-server.exe redis.conf
 
 # Or use RedisService (recommended)
 RedisService.exe run --foreground
+
+# Manage the Redis services in a window (with-Service zip; asks for administrator rights)
+RedisManager.exe
 ```
 
 ## Included Programs
 
-Each release has two zips. `Redis-<version>-Windows-x64-msys2.zip` holds the Redis programs; `Redis-<version>-Windows-x64-msys2-with-Service.zip` holds the same plus `RedisService.exe`.
+Each release has two zips. `Redis-<version>-Windows-x64-msys2.zip` holds the Redis programs; `Redis-<version>-Windows-x64-msys2-with-Service.zip` holds the same plus `RedisService.exe` and `RedisManager.exe`.
 
 | File | Purpose |
 |------|---------|
@@ -27,6 +30,7 @@ Each release has two zips. `Redis-<version>-Windows-x64-msys2.zip` holds the Red
 | `redis-check-rdb.exe` | Checks an RDB snapshot (`dump.rdb`) for corruption. A copy of `redis-server.exe` |
 | `redis-check-aof.exe` | Checks, and can repair, an append-only file. A copy of `redis-server.exe` |
 | `RedisService.exe` | Only in the `with-Service` zip. Runs redis-server as a Windows service, or in the foreground, and accepts normal Windows paths |
+| `RedisManager.exe` | Only in the `with-Service` zip. A window to list, start, stop, add and remove the Redis services on a PC (see [below](#redismanagerexe)) |
 | `start.bat` | Double-click to run `redis-server.exe redis.conf` from the zip's folder |
 | `redis.conf` | Default server configuration (loopback only, port 6379, at most 2000 clients). See the [configuration guide](docs/config) |
 | `sentinel.conf` | Example Sentinel configuration |
@@ -173,6 +177,20 @@ RedisService.exe --version
 
 Every option is in the [RedisService CLI Reference](#redisservice-cli-reference); service behaviour is under [Service Settings](#service-settings).
 
+### RedisManager.exe
+
+Only in the `with-Service` zip. A small window for the Redis services on a PC: double-click it, and Windows asks for administrator rights, which installing and controlling services need.
+
+- **List:** every Redis service with its status, whether Redis answers (a `PING` on its port every 3 seconds), port, start type, account and wrapper. It recognises services run by `RedisService.exe`, by WinSW and by `redis-server.exe` directly; other services with "redis" in their name or command line are listed as "Other".
+- **Start, Stop, Restart:** run in the background with time limits, so the window never freezes, and one at a time per service. Stop and Restart ask first, because clients lose their connection. Stop waits for Redis to save and exit (the service's shutdown timeout plus 30 seconds); nothing is ever killed.
+- **Start type:** Automatic, Automatic (delayed), Manual or Disabled.
+- **Add...:** service name, port, config file, data and log folders, start type and account, checked as you type: the port and data folder must be free, and the data and log folders must not be the program folder. By default everything of one service goes in `%ProgramData%\Redis\<name>\` (`redis.conf`, `data\`, `logs\`). A config file that doesn't exist yet is created as a copy of the `redis.conf` next to `RedisManager.exe`, so updating the program files never overwrites it. Add runs `RedisService.exe install` from its own folder, so services are installed exactly as from the command line (virtual account, folder rights, restart on failure, Event Log source), and shows that command before you click Install; Copy puts it on the clipboard for scripts. Automatic services are started and checked right away.
+- **Remove...:** asks first, then stops the service (Redis saves its data) and removes it with `RedisService.exe uninstall`; services of other wrappers are removed through Windows directly. Config, data and log files are never deleted.
+- **Open:** the config file or the Redis log file in Notepad; the data, log and program folders in Explorer; `redis-cli` in a command prompt (a password from `redis.conf` goes in `REDISCLI_AUTH`, not on the command line); Event Viewer filtered to the "Redis" source; the Services console.
+- **Details** and **Recent events** of the selected service: paths, command line, process ID, last exit code, and its latest Event Log entries (source "Redis", written by `RedisService.exe`, and the Service Control Manager's).
+
+Keep `RedisManager.exe` in the folder with `RedisService.exe` and `redis-server.exe`: services it adds run from that folder. It uses the .NET Framework 4.6.2 or later that is part of Windows 10 and Windows Server 2016 and later, so it is about 190 KB and needs nothing installed (a .NET 10 Windows Forms program would carry over 100 MB of runtime, because Windows Forms can't be trimmed). About shows the same build details as `RedisService.exe --version`. Keyboard: F5 refreshes, Ctrl+N adds, Del removes.
+
 ## Requirements
 
 The zips are self-contained: nothing needs to be installed first. No Visual C++ Redistributable, no .NET runtime, no MSYS2 or Cygwin.
@@ -188,16 +206,17 @@ The zips are self-contained: nothing needs to be installed first. No Visual C++ 
   | `msys-stdc++-6.dll` | C++ library. No shipped program loads it; kept as in upstream packages |
 
 - **`RedisService.exe`** is a self-contained .NET 10 single-file app: the .NET runtime is inside the exe. It uses the Universal C Runtime (`api-ms-win-crt-*.dll`), which is part of Windows 10 and Windows Server 2016 and later, and other Windows system DLLs only.
+- **`RedisManager.exe`** runs on the .NET Framework 4.6.2 or later, which is part of Windows 10 and Windows Server 2016 and later and is kept up to date by Windows Update.
 
 Checked from the import tables of the 8.12.2 release files.
 
-**Exploit protection.** The Redis programs are marked DEP-compatible (64-bit Windows enforces DEP for them in any case). They are not built for ASLR: MSYS2's `fork()` emulation, which Redis uses for background saves, needs the program at the same address in both processes, so don't force "Mandatory ASLR" on them in Windows Exploit Protection. GCC can't build Control Flow Guard. `RedisService.exe` has ASLR (high entropy), DEP and Control Flow Guard. Every exe has an application manifest: runs with the rights of whoever starts it (never asks for elevation), targets Windows 10 and later, and accepts long paths. The release build checks all of this (`scripts/check-exes.ps1`).
+**Exploit protection.** The Redis programs are marked DEP-compatible (64-bit Windows enforces DEP for them in any case). They are not built for ASLR: MSYS2's `fork()` emulation, which Redis uses for background saves, needs the program at the same address in both processes, so don't force "Mandatory ASLR" on them in Windows Exploit Protection. GCC can't build Control Flow Guard. `RedisService.exe` has ASLR (high entropy), DEP and Control Flow Guard. `RedisManager.exe` has ASLR (high entropy) and DEP; it holds only .NET code, which Control Flow Guard doesn't apply to. Every exe has an application manifest: targets Windows 10 and later, accepts long paths, and runs with the rights of whoever starts it (never asks for elevation), except `RedisManager.exe`, which asks for administrator rights. The release build checks all of this (`scripts/check-exes.ps1`).
 
 **Icon.** Every exe carries the project icon, `assets/redis-windows.ico` (drawn from `assets/redis-windows.svg`), a yellow R on a dark tile. It is this fork's own mark, not the Redis logo.
 
-**Build information.** `RedisService.exe --version` prints the Redis version, what `redis-server.exe` next to it reports, the commit of this repository it was built from and the SHA-256 of `toolchain/toolchain.lock`.
+**Build information.** `RedisService.exe --version` prints the Redis version, what `redis-server.exe` next to it reports, the commit of this repository it was built from and the SHA-256 of `toolchain/toolchain.lock`. `RedisManager.exe` records the same and shows it under About.
 
-**Version details.** Right-click an exe, Properties > Details shows its description, the Redis version as file and product version, the product name "Redis &lt;version&gt; for Windows (redis-windows fork build)" and the copyright line. The Redis programs are marked English (United States); `RedisService.exe`, like every .NET app, shows Language Neutral. `redis-sentinel.exe`, `redis-check-aof.exe` and `redis-check-rdb.exe` are copies of `redis-server.exe` (Redis picks the mode from the file name), so they show its details. The DLLs are MSYS2's and OpenSSL's own files and keep their own details. These builds are not official Redis Ltd releases.
+**Version details.** Right-click an exe, Properties > Details shows its description, the Redis version as file and product version, the product name "Redis &lt;version&gt; for Windows (redis-windows fork build)" and the copyright line. The Redis programs are marked English (United States); `RedisService.exe` and `RedisManager.exe`, like every .NET app, show Language Neutral. `redis-sentinel.exe`, `redis-check-aof.exe` and `redis-check-rdb.exe` are copies of `redis-server.exe` (Redis picks the mode from the file name), so they show its details. The DLLs are MSYS2's and OpenSSL's own files and keep their own details. These builds are not official Redis Ltd releases.
 
 ## Usage
 
@@ -437,14 +456,14 @@ It is harmless, but 3168 can't be reached either: Windows refuses new connection
 
 ## Building Locally
 
-Local builds use exactly the toolchain of the release build: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in [`toolchain/toolchain.lock`](toolchain/toolchain.lock), the .NET SDK in `global.json` and NuGet packages in `packages.lock.json`. CI and local builds run the same scripts and refuse to build if the installed packages don't match the lock exactly.
+Local builds use exactly the toolchain of the release build: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in [`toolchain/toolchain.lock`](toolchain/toolchain.lock), the .NET SDK in `global.json` and NuGet packages in `packages.lock.json` (and `RedisManager/packages.lock.json`). CI and local builds run the same scripts and refuse to build if the installed packages don't match the lock exactly.
 
 ```powershell
 # From the checkout; everything goes under its parent folder (-Workspace to change it)
 powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12.2
 # -CompareRelease  compare with the published release, section by section
 # -Guide           also make the configuration guide
-# -NoService       skip RedisService.exe (when the .NET SDK from global.json isn't installed)
+# -NoService       skip RedisService.exe and RedisManager.exe (when the .NET SDK from global.json isn't installed)
 # -Test            run the release build's tests that install nothing (SET/GET, 2,000 clients; 127.0.0.1 only)
 # -ServiceTests    also the Windows service tests (elevated PowerShell; installs and removes temporary
 #                  RedisCi* services, and registers the Event Log source "Redis", which stays)
@@ -457,12 +476,12 @@ GitHub Actions only runs when started by hand: pull requests don't build there. 
 
 `-FullTests` runs Redis's own test suite (`runtest`) on the exes just built. It installs nothing: Tcl and procps, pinned in [`toolchain/test-tools.lock`](toolchain/test-tools.lock), are unpacked into a folder of their own. Some upstream tests can't work on MSYS2; [`scripts/test-suite-known.txt`](scripts/test-suite-known.txt) lists them, and only other failures count. `scripts\test-suite.ps1 -Unit unit/expire,unit/type/list` runs single units on the last build without rebuilding.
 
-Needs only Windows PowerShell and, for `RedisService.exe`, the .NET SDK version in `global.json`. Where things end up (`<workspace>` is the checkout's parent folder):
+Needs only Windows PowerShell and, for `RedisService.exe` and `RedisManager.exe`, the .NET SDK version in `global.json`. Where things end up (`<workspace>` is the checkout's parent folder):
 
 | Path | What |
 |------|------|
-| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2-with-Service\` | The executables, DLLs, `redis.conf` and `RedisService.exe`, as in the release zip |
-| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2\` | The same without `RedisService.exe` |
+| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2-with-Service\` | The executables, DLLs, `redis.conf`, `RedisService.exe` and `RedisManager.exe`, as in the release zip |
+| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2\` | The same without `RedisService.exe` and `RedisManager.exe` |
 | `<workspace>\work\build-<version>\*.zip` | Both folders zipped, laid out like the release zips |
 | `<workspace>\work\build-<version>\SHA256SUMS`, `sections.txt`, `toolchain-report.txt` | Hashes, per-section hashes, and every package version used |
 | `<workspace>\work\build-<version>\guide\out\config\` | Configuration guide (with `-Guide`) |

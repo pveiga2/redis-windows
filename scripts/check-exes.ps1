@@ -1,22 +1,27 @@
 <#
 .SYNOPSIS
   Checks the packaged executables: Windows version details, exploit
-  protection flags, application manifest and RedisService.exe's version output.
+  protection flags, application manifest, RedisService.exe's version output
+  and RedisManager.exe's build details.
 
 .DESCRIPTION
   - Version details (Properties > Details): every Redis exe carries the
     version resource scripts/build-msys2.sh links in (the Redis version as
     file and product version, product name, Redis's copyright line, English
-    (United States)); RedisService.exe the same versions and product name
-    (RedisService.csproj).
+    (United States)); RedisService.exe and RedisManager.exe the same versions
+    and product name (RedisService.csproj, RedisManager\RedisManager.csproj).
   - Exploit protection flags in the PE header: the Redis exes are marked
     DEP-compatible and are NOT ASLR (MSYS2's fork() emulation, used by BGSAVE,
     needs the exe at the same address in parent and child); RedisService.exe
-    has ASLR (high entropy), DEP and Control Flow Guard.
+    has ASLR (high entropy), DEP and Control Flow Guard; RedisManager.exe
+    (.NET Framework, no native code, so no Control Flow Guard) ASLR (high
+    entropy) and DEP.
   - Every exe embeds app.manifest (asInvoker, Windows 10+, longPathAware)
-    and the icon assets/redis-windows.ico.
+    and the icon assets/redis-windows.ico; RedisManager.exe its own
+    RedisManager\app.manifest, the same but requireAdministrator.
   - "RedisService.exe --version" prints the Redis version, a 40-character
-    commit and the SHA-256 of toolchain/toolchain.lock.
+    commit and the SHA-256 of toolchain/toolchain.lock; RedisManager.exe
+    (a window program, so read from its metadata) records the same.
   The DLLs are MSYS2's and OpenSSL's own files and are left as they are.
   Prints a table and fails on any mismatch.
 
@@ -202,8 +207,10 @@ foreach ($exe in $exes) {
         $failures += "$($exe.Name): $($groups.Count) icon groups, $missing of the $($icoImages.Count) images of redis-windows.ico missing"
     }
 
-    # Manifest: ours, not MSYS2's or .NET's default one.
-    foreach ($needle in 'level="asInvoker"', '{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}', '<ws2:longPathAware>true</ws2:longPathAware>') {
+    # Manifest: ours, not MSYS2's or .NET's default one. RedisManager.exe
+    # installs and controls services, so it asks for administrator rights.
+    $level = if ($exe.Name -eq 'RedisManager.exe') { 'level="requireAdministrator"' } else { 'level="asInvoker"' }
+    foreach ($needle in $level, '{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}', '<ws2:longPathAware>true</ws2:longPathAware>') {
         if (-not $manifest.Contains($needle)) { $failures += "$($exe.Name): embedded manifest lacks $needle" }
     }
 
@@ -241,6 +248,36 @@ foreach ($exe in $exes) {
         if ($versionText -notmatch '(?m)^Build commit:\s+([0-9a-f]{40})\s*$') { $failures += 'RedisService.exe --version: no 40-character build commit' }
         elseif ($env:GITHUB_SHA -and $Matches[1] -ne $env:GITHUB_SHA) { $failures += "RedisService.exe --version: build commit $($Matches[1]), expected GITHUB_SHA $env:GITHUB_SHA" }
         if ($versionText -notmatch "(?m)^Toolchain lock:\s+sha256 $lockHash\s*$") { $failures += "RedisService.exe --version: toolchain lock hash is not $lockHash" }
+    } elseif ($exe.Name -eq 'RedisManager.exe') {
+        $expect = [ordered]@{
+            FileDescription = 'Redis service manager'; OriginalFilename = 'RedisManager.exe'; FileVersion = "$Version.0"
+            ProductVersion = $Version; ProductName = $product; FileVersionNumber = "$Version.0"
+        }
+        # .NET Framework code is IL only: Control Flow Guard does not apply.
+        foreach ($bit in 0x20, 0x40, 0x100) {
+            if (($flags -band $bit) -eq 0) { $failures += "$($exe.Name): $($flagNames[$bit]) is off" }
+        }
+
+        # Build details: AssemblyMetadata attributes, stored as length-prefixed
+        # UTF-8 strings (key, then value). Read from the file: running a window
+        # program here would open a window, and loading it would lock the file.
+        $lock = Join-Path $PSScriptRoot '..\toolchain\toolchain.lock'
+        $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash.ToLower()
+        $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($exe.FullName))
+        $metadata = @{}
+        foreach ($m in [regex]::Matches($text, '(RedisVersion|BuildCommit|ToolchainLockSha256)([\x00-\x7f])')) {
+            $length = [int][char]$m.Groups[2].Value
+            $start = $m.Index + $m.Length
+            if ($start + $length -le $text.Length -and -not $metadata.ContainsKey($m.Groups[1].Value)) {
+                $value = $text.Substring($start, $length)
+                if ($value -match '^[0-9a-f.]+$') { $metadata[$m.Groups[1].Value] = $value }
+            }
+        }
+        Write-Host "RedisManager.exe build details: Redis $($metadata['RedisVersion']), commit $($metadata['BuildCommit']), toolchain lock $($metadata['ToolchainLockSha256'])"
+        if ($metadata['RedisVersion'] -ne $Version) { $failures += "RedisManager.exe: Redis version is '$($metadata['RedisVersion'])', expected $Version" }
+        if ($metadata['BuildCommit'] -notmatch '^[0-9a-f]{40}$') { $failures += 'RedisManager.exe: no 40-character build commit' }
+        elseif ($env:GITHUB_SHA -and $metadata['BuildCommit'] -ne $env:GITHUB_SHA) { $failures += "RedisManager.exe: build commit $($metadata['BuildCommit']), expected GITHUB_SHA $env:GITHUB_SHA" }
+        if ($metadata['ToolchainLockSha256'] -ne $lockHash) { $failures += "RedisManager.exe: toolchain lock hash is not $lockHash" }
     } else {
         $failures += "$($exe.Name): unexpected exe, no version details defined for it"
         continue
