@@ -474,6 +474,8 @@ Each release has three independent checks:
 
 Maintainers sign with `scripts/sign-release.ps1 -Tag <version>`. It downloads the release, checks every hash and the build provenance, signs `SHA256SUMS` with the local SSH key (which never leaves the machine), verifies the signature against the GitHub profile keys, and with `-Upload` attaches `SHA256SUMS.sig` to the release.
 
+The [wiki](https://github.com/pveiga2/redis-windows/wiki) is kept in [`docs/wiki`](docs/wiki) and changes through pull requests like the code. Maintainers publish it with `scripts/publish-wiki.ps1` (`-DryRun` shows the changes first).
+
 ---
 
 English | [简体中文](README.zh_CN.md)

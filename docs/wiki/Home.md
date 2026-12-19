@@ -1,0 +1,493 @@
+> This page is a copy of the repository [README](https://github.com/pveiga2/redis-windows#readme) at commit [`4b59171`](https://github.com/pveiga2/redis-windows/commit/4b59171). If the two differ, the README is current.
+
+# Redis for Windows
+
+[![Build](https://github.com/redis-windows/redis-windows/actions/workflows/build-redis.yml/badge.svg)](https://github.com/redis-windows/redis-windows/actions)
+[![Release](https://img.shields.io/github/v/release/redis-windows/redis-windows)](https://github.com/redis-windows/redis-windows/releases)
+
+Compiled from official Redis source for Windows.
+
+## Quick Start
+
+```cmd
+# After download and extract
+redis-server.exe redis.conf
+
+# Or use RedisService (recommended)
+RedisService.exe run --foreground
+```
+
+## Included Programs
+
+Each release has two zips. `Redis-<version>-Windows-x64-msys2.zip` holds the Redis programs; `Redis-<version>-Windows-x64-msys2-with-Service.zip` holds the same plus `RedisService.exe`.
+
+| File | Purpose |
+|------|---------|
+| `redis-server.exe` | The Redis server |
+| `redis-cli.exe` | Command-line client: run commands, open an interactive prompt, check latency, find big keys, take a backup |
+| `redis-benchmark.exe` | Load generator that measures how many requests per second a server handles |
+| `redis-sentinel.exe` | Redis Sentinel: watches a primary and its replicas and fails over automatically. A copy of `redis-server.exe`; Redis picks the mode from the file name |
+| `redis-check-rdb.exe` | Checks an RDB snapshot (`dump.rdb`) for corruption. A copy of `redis-server.exe` |
+| `redis-check-aof.exe` | Checks, and can repair, an append-only file. A copy of `redis-server.exe` |
+| `RedisService.exe` | Only in the `with-Service` zip. Runs redis-server as a Windows service, or in the foreground, and accepts normal Windows paths |
+| `start.bat` | Double-click to run `redis-server.exe redis.conf` from the zip's folder |
+| `redis.conf` | Default server configuration (loopback only, port 6379). See the [configuration guide](https://github.com/pveiga2/redis-windows/tree/main/docs/config) |
+| `sentinel.conf` | Example Sentinel configuration |
+| `msys-*.dll` | Runtime libraries the Redis programs need; keep them next to the exes (see [Requirements](#requirements)) |
+
+The examples below are for Command Prompt, run from the folder the zip was extracted to. In PowerShell, put `.\` in front of the program name (`.\redis-cli.exe PING`). The Redis programs take absolute paths in the `/cygdrive/<drive>/...` form (see [Option 2](#option-2-redis-serverexe-direct)); relative paths work as they are.
+
+### redis-server.exe
+
+```cmd
+rem Start with the bundled config; Ctrl+C stops it (and saves, if redis.conf has save points)
+redis-server.exe redis.conf
+
+rem Config file plus overrides on the command line
+redis-server.exe /cygdrive/c/redis/redis.conf --port 6380 --dir /cygdrive/d/data/redis
+
+rem Show the version and build details
+redis-server.exe --version
+```
+
+For production use `RedisService.exe` instead (below), so Redis runs as a service and restarts after a crash.
+
+### redis-cli.exe
+
+```cmd
+rem Interactive prompt on the local server (type QUIT to leave)
+redis-cli.exe
+
+rem Run one command and exit
+redis-cli.exe PING
+redis-cli.exe SET mykey myvalue
+redis-cli.exe GET mykey
+
+rem Another host, port and database number
+redis-cli.exe -h 10.0.0.5 -p 6380 -n 2 INFO server
+
+rem With a password: ask for it, or set it in the environment, rather than
+rem typing it on the command line (-a), where other users can see it
+redis-cli.exe --askpass PING
+set REDISCLI_AUTH=s3cret
+redis-cli.exe PING
+
+rem Over TLS
+redis-cli.exe --tls --cacert ca.crt -h redis.example.local -p 6380 PING
+
+rem Health and troubleshooting
+redis-cli.exe INFO memory
+redis-cli.exe --latency
+redis-cli.exe --stat
+redis-cli.exe --bigkeys
+redis-cli.exe --scan --pattern "session:*"
+
+rem Repeat a command: 5 times, 1 second apart
+redis-cli.exe -r 5 -i 1 DBSIZE
+
+rem Copy the server's current data to a local RDB file (a backup)
+redis-cli.exe --rdb backup.rdb
+
+rem Save and stop the server
+redis-cli.exe SHUTDOWN
+```
+
+`--rdb` asks the server for a full copy, the way a replica does, so it needs the `SYNC` command; it works on a password-protected server only with a user that may run it.
+
+### redis-benchmark.exe
+
+The benchmark writes test keys (`key:*`, `counter:*`, `mylist`, `myset` and others) and loads the server, so run it against a test server, never production.
+
+```cmd
+rem Default run: every test, 100,000 requests, 50 parallel connections
+redis-benchmark.exe
+
+rem Only SET and GET, one result line per test
+redis-benchmark.exe -t set,get -q
+
+rem Another server, 200,000 requests, 100 connections, 1 KB values,
+rem random keys from a set of 100,000
+redis-benchmark.exe -h 10.0.0.5 -p 6380 -n 200000 -c 100 -d 1024 -r 100000 -t set,get -q
+
+rem Pipeline 16 commands per round trip
+redis-benchmark.exe -t set,get -P 16 -q
+
+rem Use database 15, with a password, and write CSV
+redis-benchmark.exe --dbnum 15 -a s3cret -t set,get --csv
+
+rem Benchmark one specific command
+redis-benchmark.exe -n 100000 -q LPUSH mylist element
+```
+
+If `CONFIG` is renamed or disabled on the server, the benchmark prints a warning that it couldn't read the server's settings and runs anyway.
+
+### redis-sentinel.exe
+
+Sentinel rewrites its config file as it runs, so give it its own writable copy. Before the first start, change `dir` (`/tmp` in the example file) and `pidfile` (`/var/run/...`) to folders that exist, and set `sentinel monitor` to your primary. The example file also has `protected-mode no`; add a `bind` line or a password before exposing it to a network.
+
+```cmd
+rem Start Sentinel (default port 26379)
+redis-sentinel.exe sentinel.conf
+
+rem Same thing, through redis-server
+redis-server.exe sentinel.conf --sentinel
+
+rem Ask Sentinel which server is the current primary
+redis-cli.exe -p 26379 SENTINEL get-master-addr-by-name mymaster
+```
+
+### redis-check-rdb.exe
+
+```cmd
+rem Check a snapshot; stop Redis first, or check a copy
+redis-check-rdb.exe dump.rdb
+redis-check-rdb.exe /cygdrive/d/data/redis/dump.rdb
+```
+
+### redis-check-aof.exe
+
+Only needed when `appendonly yes` is set. Since Redis 7 the AOF is a folder (`appendonlydir`) with a manifest file; pass the manifest.
+
+```cmd
+rem Check the AOF
+redis-check-aof.exe /cygdrive/d/data/redis/appendonlydir/appendonly.aof.manifest
+
+rem Repair it: cuts off a damaged tail (the writes in it are lost). Back up the folder first
+redis-check-aof.exe --fix /cygdrive/d/data/redis/appendonlydir/appendonly.aof.manifest
+```
+
+### RedisService.exe
+
+```cmd
+rem Run Redis in this window, with Windows paths
+RedisService.exe run --foreground -c C:\redis\redis.conf --dir D:\data\redis
+
+rem Install and start as a Windows service (needs an administrator prompt)
+RedisService.exe install -c C:\redis\redis.conf --dir D:\data\redis --start-mode delayed-auto
+
+rem Stop, start and remove the service
+net stop Redis
+net start Redis
+RedisService.exe uninstall
+
+rem Redis version, build commit and toolchain hash
+RedisService.exe --version
+```
+
+Every option is in the [RedisService CLI Reference](#redisservice-cli-reference); service behaviour is under [Service Settings](#service-settings).
+
+## Requirements
+
+The zips are self-contained: nothing needs to be installed first. No Visual C++ Redistributable, no .NET runtime, no MSYS2 or Cygwin.
+
+- **Windows:** 64-bit Windows 10 or Windows Server 2016 or later (the minimum of the MSYS2 runtime; .NET 10 needs the same or older).
+- **Redis programs** (`redis-server.exe`, `redis-cli.exe`, `redis-benchmark.exe`, `redis-sentinel.exe`, `redis-check-*.exe`) load only DLLs shipped in the same folder plus Windows' own system DLLs. Keep the DLLs next to the exes:
+
+  | Shipped DLL | What it is |
+  |-------------|------------|
+  | `msys-2.0.dll` | MSYS2 runtime (POSIX layer). Uses only Windows system DLLs (`kernel32`, `ntdll`, and at run time `ws2_32`, `advapi32`, `iphlpapi` and similar) |
+  | `msys-crypto-4.dll`, `msys-ssl-4.dll` | OpenSSL, for TLS. Also uses Windows' `crypt32.dll` |
+  | `msys-gcc_s-seh-1.dll` | GCC support library |
+  | `msys-stdc++-6.dll` | C++ library. No shipped program loads it; kept as in upstream packages |
+
+- **`RedisService.exe`** is a self-contained .NET 10 single-file app: the .NET runtime is inside the exe. It uses the Universal C Runtime (`api-ms-win-crt-*.dll`), which is part of Windows 10 and Windows Server 2016 and later, and other Windows system DLLs only.
+
+Checked from the import tables of the 8.12.2 release files.
+
+**Exploit protection.** The Redis programs are marked DEP-compatible (64-bit Windows enforces DEP for them in any case). They are not built for ASLR: MSYS2's `fork()` emulation, which Redis uses for background saves, needs the program at the same address in both processes, so don't force "Mandatory ASLR" on them in Windows Exploit Protection. GCC can't build Control Flow Guard. `RedisService.exe` has ASLR (high entropy), DEP and Control Flow Guard. Every exe has an application manifest: runs with the rights of whoever starts it (never asks for elevation), targets Windows 10 and later, and accepts long paths. The release build checks all of this (`scripts/check-exes.ps1`).
+
+**Icon.** Every exe carries the project icon, `assets/redis-windows.ico` (drawn from `assets/redis-windows.svg`), a yellow R on a dark tile. It is this fork's own mark, not the Redis logo.
+
+**Build information.** `RedisService.exe --version` prints the Redis version, what `redis-server.exe` next to it reports, the commit of this repository it was built from and the SHA-256 of `toolchain/toolchain.lock`.
+
+**Version details.** Right-click an exe, Properties > Details shows its description, the Redis version as file and product version, the product name "Redis &lt;version&gt; for Windows (redis-windows fork build)" and the copyright line. The Redis programs are marked English (United States); `RedisService.exe`, like every .NET app, shows Language Neutral. `redis-sentinel.exe`, `redis-check-aof.exe` and `redis-check-rdb.exe` are copies of `redis-server.exe` (Redis picks the mode from the file name), so they show its details. The DLLs are MSYS2's and OpenSSL's own files and keep their own details. These builds are not official Redis Ltd releases.
+
+## Usage
+
+### Option 1: RedisService.exe (Recommended)
+
+Automatically handles path conversion. Use native Windows paths.
+
+```cmd
+# Run in foreground
+RedisService.exe run --foreground --port 6379 --dir C:\redis-data
+
+# Install as Windows service
+RedisService.exe install -c C:\config\redis.conf --dir D:\data\redis --port 6379
+net start Redis
+
+# Uninstall service
+RedisService.exe uninstall
+```
+
+### Option 2: redis-server.exe (Direct)
+
+**Important:** This build uses the MSYS2 runtime. Command-line paths must use the Cygwin-style `/cygdrive/<drive>/` format.
+
+```cmd
+# ✅ Correct - Cygwin path format
+redis-server.exe /cygdrive/c/config/redis.conf --dir /cygdrive/d/data --port 6379
+
+# ❌ Wrong - Windows paths not supported
+redis-server.exe C:\config\redis.conf --dir D:\data
+```
+
+**Path Conversion:**
+
+| Windows | Cygwin |
+|---------|--------|
+| `C:\path` | `/cygdrive/c/path` |
+| `D:\path` | `/cygdrive/d/path` |
+| `.\data` | `./data` (relative works as-is) |
+
+**In config file:** Use forward slashes (Windows style with `/`).
+
+```conf
+# Recommended in redis.conf
+dir C:/redis/data
+logfile C:/redis/logs/redis.log
+```
+
+## RedisService CLI Reference
+
+```cmd
+RedisService.exe [command] [options]
+
+Commands:
+  install       Install as Windows service
+  uninstall     Uninstall Windows service
+  run           Run Redis (default)
+
+Options:
+  -c, --config <FILE>      Config file path
+  --port <PORT>            Server port
+  --dir <DIRECTORY>        Data directory
+  --loglevel <LEVEL>       Log level (debug/verbose/notice/warning)
+  --shutdown-timeout <SEC> Seconds to wait for Redis to save and exit on stop (default: 60)
+  --log-dir <DIRECTORY>    Write log files there (see "Log files" below)
+  --log-mode <MODE>        append, reset, roll, roll-by-size or none (default: roll-by-size)
+  --log-size <KB>          Size at which roll-by-size starts a new file (default: 10240)
+  --log-keep <N>           Rolled files to keep (default: 8)
+  --log-name <NAME>        Log file name prefix (default: the service name)
+  -f, --foreground         Run in foreground
+  --service-name <NAME>    Service name (default: Redis)
+  --display-name <NAME>    Service display name
+  --description <TEXT>     Service description
+  --start-mode <MODE>      Startup type: auto, delayed-auto, manual, disabled (default: auto)
+  --restart-delays <S,..>  Seconds before each restart after a failure; the last one
+                           repeats (default: 5,10,30; none to turn restarts off)
+  --account <NAME>         Service account (default: NT SERVICE\<service name>;
+                           LocalService or NetworkService for the built-in accounts;
+                           LocalSystem for the old, fully privileged behaviour)
+  --password <PASSWORD>    Password for --account, only for a regular user
+  -h, --help               Show help
+  -v, --version            Show the Redis version, build commit and toolchain hash
+```
+
+## Service Settings
+
+### Start type
+
+`--start-mode delayed-auto` installs the service as "Automatic (Delayed Start)": Windows starts it shortly after the other automatic services. `auto`, `manual` and `disabled` are also accepted. `install` starts an `auto` or `delayed-auto` service right away.
+
+### Restart after a failure
+
+If redis-server exits while the service should be running, the service stops with an error and Windows restarts it. The default delays are 5 s, 10 s, then 30 s for every later failure; the failure count resets after a day. Change them with `--restart-delays`, e.g. `--restart-delays 120,300` restarts after 2 minutes, then every 5 minutes.
+
+### Service account and folder access
+
+By default the service runs as its own low-privilege virtual account, `NT SERVICE\<service name>`. `install` gives that account (or the one set with `--account`) read access to the config file and write access to:
+
+- the data folder: `--dir`, or `dir` from redis.conf;
+- the folder of redis.conf's `logfile`;
+- `--log-dir`.
+
+Relative paths in redis.conf are resolved the way Redis resolves them: `dir` against the program folder (the service's working directory) and `logfile` against `dir`. Write access to the program folder itself is never granted, so keep data and logs in other folders.
+
+### Log files
+
+With `--log-dir`, the service writes three files there, named like WinSW's:
+
+| File | Content |
+|------|---------|
+| `<name>.wrapper.log` | The service's own messages: starts, stops, crashes, restarts |
+| `<name>.out.log` | Redis standard output |
+| `<name>.err.log` | Redis standard error (also sent to the Windows event log) |
+
+`<name>` is the service name unless `--log-name` is given. Redis writes its main log to the `logfile` set in redis.conf; the `.out.log` file only gets output when `logfile` is empty, or messages printed before Redis opens its logfile.
+
+`--log-mode` decides what happens to `.out.log` and `.err.log`:
+
+| Mode | Behaviour |
+|------|-----------|
+| `roll-by-size` (default) | Start a new file at `--log-size` KB, keeping `--log-keep` old ones (`<name>.0.out.log` is the newest) |
+| `roll` | At each start, rename the previous files to `*.log.old` and start new ones |
+| `append` | Always append (files grow without limit) |
+| `reset` | Truncate the files at each start |
+| `none` | Discard Redis output |
+
+The wrapper log always appends and is rolled by size with the same `--log-size` and `--log-keep`, so it never grows without limit.
+
+### Event Log
+
+The service writes to the Windows Application event log, source `Redis`, so monitoring can alert on these event IDs:
+
+| ID | Level | When |
+|----|-------|------|
+| 1000 | Information | Redis started (version, PID, config file) |
+| 1001 | Information | Redis stopped cleanly after a stop request (it saved according to redis.conf) |
+| 1002 | Error | Redis exited unexpectedly; Windows restarts the service |
+| 1003 | Error | Redis failed to start |
+| 1004 | Error | Redis did not exit in time after a stop request and was killed (unsaved writes lost) |
+
+Other warnings and errors, including Redis's standard error, go there too. Registering the source needs an administrator, so `install` does it; `uninstall` leaves it, so earlier events stay readable. A service installed by an older version writes no events until it is installed again.
+
+### Replacing WinSW
+
+RedisService covers the WinSW settings a typical Redis service uses. To move a WinSW service over, stop and uninstall it with WinSW (`<wrapper>.exe stop` and `<wrapper>.exe uninstall`), then install RedisService from the folder that holds redis-server.exe:
+
+| WinSW XML | RedisService install option |
+|-----------|-----------------------------|
+| `<id>`, `<name>`, `<description>` | `--service-name`, `--display-name`, `--description` |
+| `<executable>redis-server.exe</executable>` | not needed: RedisService starts redis-server.exe from its own folder |
+| `<startargument>redis.conf</startargument>` | `-c redis.conf` |
+| `<workingdirectory>%BASE%</workingdirectory>` | always the program folder |
+| `<serviceaccount>` `NT AUTHORITY\LocalService` | `--account LocalService` (or leave it out for the more isolated virtual account) |
+| `<startmode>Automatic</startmode>` + `<delayedAutoStart>true</delayedAutoStart>` | `--start-mode delayed-auto` |
+| `<onfailure action="restart" delay="2 min"/>` `<onfailure action="restart" delay="5 min"/>` | `--restart-delays 120,300` |
+| `<resetfailure>` (default 1 day) | fixed at 1 day |
+| `<stoptimeout>` (default 15 s, then kill) | `--shutdown-timeout` (default 60 s). RedisService sends `SHUTDOWN` with redis-cli so Redis saves before it exits; SHUTDOWN must not be renamed away in redis.conf |
+| `<logpath>`, `<logmode>`, `<sizeThreshold>`, `<keepFiles>` | `--log-dir`, `--log-mode`, `--log-size`, `--log-keep` |
+| `<priority>normal`, `<hidewindow>true`, `<interactive>false` | always so |
+
+For example, for a WinSW service with id `redis`, LocalService, delayed start, restarts after 2 and 5 minutes and `roll` logs in `..\logs`:
+
+```cmd
+cd C:\redis\bin
+RedisService.exe install --service-name redis --display-name redis -c redis.conf ^
+  --account LocalService --start-mode delayed-auto --restart-delays 120,300 ^
+  --log-dir ..\logs --log-mode roll
+```
+
+WinSW names its log files after the wrapper executable (`myservice.out.log` for `myservice.exe`), RedisService after the service name. Add `--log-name myservice` to keep the old file names for tools that watch them.
+
+WinSW's `roll-by-time` and `roll-by-size-time` log modes, `<env>`, `<depend>`, `<download>` and extensions are not supported.
+
+## Cross-Partition/Directories
+
+Config, data, and program can be in any location:
+
+```cmd
+# Program: C:\redis\RedisService.exe
+# Config:  D:\config\redis.conf
+# Data:    E:\data\redis
+
+RedisService.exe run -c D:\config\redis.conf --dir E:\data\redis --foreground
+```
+
+## Data Persistence
+
+Data is saved automatically on shutdown. `RedisService.exe` correctly passes `--dir` to ensure data is saved to the specified directory.
+
+```cmd
+# Start
+RedisService.exe run --foreground --dir C:\redis-data
+
+# Write data
+redis-cli SET mykey myvalue
+
+# Graceful shutdown
+redis-cli SHUTDOWN
+
+# Restart - data persists
+redis-cli GET mykey   # Returns "myvalue"
+```
+
+## FAQ
+
+### redis-server.exe can't find config file?
+
+Use Cygwin path format:
+```cmd
+redis-server.exe /cygdrive/c/config/redis.conf
+```
+
+Or use `RedisService.exe` which handles path conversion automatically.
+
+### Data lost after restart?
+
+1. Always specify `--dir` option
+2. Use graceful shutdown (`redis-cli SHUTDOWN` or `Ctrl+C`), don't kill the process
+3. Use the same `--dir` when restarting
+
+## Technical Details
+
+- Build toolchain: MSYS2, every package pinned in `toolchain/toolchain.lock`
+- Service wrapper: .NET 10.0
+- Path handling: RedisService auto-converts Windows ↔ Cygwin paths
+
+## Building Locally
+
+Local builds use exactly the toolchain of the release build: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in [`toolchain/toolchain.lock`](https://github.com/pveiga2/redis-windows/blob/main/toolchain/toolchain.lock), the .NET SDK in `global.json` and NuGet packages in `packages.lock.json`. CI and local builds run the same scripts and refuse to build if the installed packages don't match the lock exactly.
+
+```powershell
+# From the checkout; everything goes under its parent folder (-Workspace to change it)
+powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12.2
+# -CompareRelease  compare with the published release, section by section
+# -Guide           also make the configuration guide
+# -NoService       skip RedisService.exe (when the .NET SDK from global.json isn't installed)
+# -Test            run the release build's tests that install nothing (SET/GET, 2,000 clients; 127.0.0.1 only)
+# -ServiceTests    also the Windows service tests (elevated PowerShell; installs and removes temporary
+#                  RedisCi* services, and registers the Event Log source "Redis", which stays)
+```
+
+GitHub Actions only runs when started by hand: pull requests don't build there. Test changes locally with `-Test` (and `-ServiceTests` where installing a service is allowed). The release workflow builds and tests everything again on GitHub before it publishes.
+
+Needs only Windows PowerShell and, for `RedisService.exe`, the .NET SDK version in `global.json`. Where things end up (`<workspace>` is the checkout's parent folder):
+
+| Path | What |
+|------|------|
+| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2-with-Service\` | The executables, DLLs, `redis.conf` and `RedisService.exe`, as in the release zip |
+| `<workspace>\work\build-<version>\Redis-<version>-Windows-x64-msys2\` | The same without `RedisService.exe` |
+| `<workspace>\work\build-<version>\*.zip` | Both folders zipped, laid out like the release zips |
+| `<workspace>\work\build-<version>\SHA256SUMS`, `sections.txt`, `toolchain-report.txt` | Hashes, per-section hashes, and every package version used |
+| `<workspace>\work\build-<version>\guide\out\config\` | Configuration guide (with `-Guide`) |
+| `<workspace>\work\build-<version>\test-results.txt`, `test-tmp\` | Test results and the tests' working files (with `-Test`) |
+| `<workspace>\toolchain\` | The pinned MSYS2 (one folder per lock) and Python |
+| `<workspace>\_cache\`, `<workspace>\_downloads\` | Downloaded packages, source tarballs and release zips |
+
+Builds of the same commit are meant to have identical code on any machine: the build ID comes from the source date instead of the host name and time, and the build folder is not recorded. `scripts/compare-builds.py` compares two builds section by section.
+
+## Verifying a Release
+
+Each release has three independent checks:
+
+1. **Hashes.** `SHA256SUMS` lists the SHA-256 of both zips and of every exe and dll inside them. Put it next to the zips, extract the zips there, and run `sha256sum -c --ignore-missing SHA256SUMS`, or compare `Get-FileHash <file>` in PowerShell.
+2. **Build provenance.** GitHub attests that each file was built by this repository's release workflow, from a given commit:
+   ```bash
+   gh attestation verify Redis-8.12.2-Windows-x64-msys2-with-Service.zip --repo pveiga2/redis-windows
+   ```
+   This works for the zips and for every exe and dll extracted from them.
+3. **Maintainer signature.** Once a release has been checked, the maintainer signs `SHA256SUMS` with an SSH key and attaches `SHA256SUMS.sig`. Verify it against the public keys on the maintainer's GitHub profile:
+   ```bash
+   curl -s https://github.com/pveiga2.keys | sed 's/^/pveiga2 /' > allowed_signers
+   ssh-keygen -Y verify -f allowed_signers -I pveiga2 -n file -s SHA256SUMS.sig < SHA256SUMS
+   ```
+
+Maintainers sign with `scripts/sign-release.ps1 -Tag <version>`. It downloads the release, checks every hash and the build provenance, signs `SHA256SUMS` with the local SSH key (which never leaves the machine), verifies the signature against the GitHub profile keys, and with `-Upload` attaches `SHA256SUMS.sig` to the release.
+
+---
+
+English | [简体中文](https://github.com/pveiga2/redis-windows/blob/main/README.zh_CN.md)
+
+## Acknowledgements
+
+This fork builds on the work of the [redis-windows](https://github.com/redis-windows/redis-windows) maintainers. Code comments and messages were translated to English for our operations team. Thank you!
+
+本仓库 fork 自 [redis-windows](https://github.com/redis-windows/redis-windows)，建立在原维护者的工作之上。为方便我们的运维团队阅读，代码注释和提示信息已翻译为英文。衷心感谢！
+
+## Disclaimer
+
+This project is not affiliated with, endorsed by, or sponsored by Redis Ltd. The license provided here applies only to this repository, not to the official Redis project.
+
+This is recommended for local development only. For production environments, please follow Redis official guidance and deploy on Linux. This project is not responsible for any losses caused by its use.
