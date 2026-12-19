@@ -25,6 +25,8 @@
       named RedisCi* and remove them at the end. Install also registers the
       Event Log source "Redis" (Application log), which stays registered.
       Only run this where installing a service is allowed.
+    - with -FullTests (implies -Test): after those, Redis's own test suite
+      (scripts/test-suite.ps1; installs nothing, 127.0.0.1 only). About 10 minutes.
 
   Pull requests don't run on GitHub: run -Test (and -ServiceTests where
   allowed) before merging. GitHub runs everything again for a release.
@@ -57,6 +59,7 @@ param(
     [switch]$NoService,
     [switch]$Test,
     [switch]$ServiceTests,
+    [switch]$FullTests,
     [string]$Repo = 'pveiga2/redis-windows'
 )
 
@@ -67,6 +70,8 @@ $ProgressPreference = 'SilentlyContinue'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $Version) { $Version = (Get-Content (Join-Path $repoRoot '.github\redis_latest_version.txt') -Raw).Trim() }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid Redis version '$Version'" }
+if ($FullTests) { $Test = $true }
+if ($Guide -and $NoService) { throw '-Guide needs the with-Service package; drop -NoService' }
 if ($ServiceTests) {
     $Test = $true
     if ($NoService) { throw '-ServiceTests needs RedisService.exe; drop -NoService' }
@@ -77,6 +82,8 @@ if ($ServiceTests) {
 }
 if (-not $Workspace) { $Workspace = Split-Path -Parent $repoRoot }
 $Workspace = [IO.Path]::GetFullPath($Workspace)
+# Redis's makefiles split paths at spaces; fail now rather than halfway through the build.
+if ($Workspace -match '\s') { throw "The workspace path '$Workspace' has a space in it, which the Redis build can't handle. Use a folder without spaces (-Workspace)." }
 
 $lockPath = Join-Path $repoRoot 'toolchain\toolchain.lock'
 $lockId = (Get-FileHash -LiteralPath $lockPath -Algorithm SHA256).Hash.Substring(0, 12).ToLower()
@@ -86,6 +93,12 @@ $downloads = Join-Path $Workspace '_downloads'
 $work = Join-Path $Workspace "work\build-$Version"
 $dist = "Redis-$Version-Windows-x64"
 New-Item -ItemType Directory -Force -Path $cache, $downloads, $work | Out-Null
+# One build or test run per version at a time: a second one would replace files
+# the first is using. Windows releases the lock when this process ends.
+$suiteDir = Join-Path $Workspace "work\test-suite-$Version"
+New-Item -ItemType Directory -Force -Path $suiteDir | Out-Null
+try { $runLock = [IO.File]::Open((Join-Path $suiteDir 'running.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+catch { throw "Another build or test run of Redis $Version is still going. Nothing was changed; try again when it has finished." }
 
 function Get-Sha256([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLower() }
 
@@ -149,10 +162,10 @@ try {
     }
     [IO.File]::WriteAllText((Join-Path $work 'SHA256SUMS'), ($sums -join "`n") + "`n")
     $report = @("Redis $Version local build", "toolchain.lock sha256 $(Get-Sha256 $lockPath)", '', 'pacman -Q:')
-    $report += & (Join-Path $msysRoot 'usr\bin\pacman.exe') -Q
+    $report += & (Join-Path $msysRoot 'usr\bin\pacman.exe') --config /dev/null -Q   # see msys2-env.ps1
+    if ($LASTEXITCODE -ne 0) { throw 'pacman -Q failed' }
     [IO.File]::WriteAllLines((Join-Path $work 'toolchain-report.txt'), $report)
 } finally { Pop-Location }
-if ($Guide -and $NoService) { throw '-Guide needs the with-Service package; drop -NoService' }
 $python = & (Join-Path $PSScriptRoot 'python-env.ps1') -Dir (Join-Path $Workspace 'toolchain\python') -Cache $cache
 
 # Per-section hashes, the same listing the release workflow prints, so builds
@@ -224,6 +237,10 @@ if ($Test) {
                 Invoke-Test $serviceTest { & (Join-Path $repoRoot ".github\scripts\$serviceTest") -Dist $exeDir }
             }
         } finally { Remove-Item Env:RUNNER_TEMP -ErrorAction SilentlyContinue }
+    }
+
+    if ($FullTests) {
+        Invoke-Test 'Redis test suite' { & (Join-Path $PSScriptRoot 'test-suite.ps1') -Version $Version -Workspace $Workspace -NoLock }
     }
 
     Write-Host ''

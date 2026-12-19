@@ -95,7 +95,9 @@ function Invoke-Msys([string]$command) {
 
 function Get-Installed {
     $installed = [ordered]@{}
-    foreach ($line in (& (Join-Path $Root 'usr\bin\pacman.exe') -Q)) {
+    # Without a configuration file: -Q only reads what is installed, and pacman
+    # would warn about every repository whose database was removed (below).
+    foreach ($line in (& (Join-Path $Root 'usr\bin\pacman.exe') --config /dev/null -Q)) {
         $name, $version = $line -split ' '
         $installed[$name] = $version
     }

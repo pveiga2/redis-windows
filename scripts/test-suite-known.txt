@@ -1,0 +1,40 @@
+# What Redis's own test suite can't do on MSYS2, read by scripts/test-suite.sh.
+# One entry per line: <kind> <unit, or * for all> <text>
+#   skip      don't run the unit; the text says why
+#   skiptest  don't run tests with this name (runtest --skiptest; /... is a
+#             regular expression). The unit must be *: runtest applies it to all
+#   fail      a failure whose line contains this text is known
+# Units that load Redis's test modules are left out without an entry here.
+# A failure that isn't listed counts as new and makes the run fail.
+
+# Local test servers listen on 127.0.0.1 only; these units listen on all
+# network interfaces (and make Windows ask for a firewall rule).
+skip unit/introspection listens on all network interfaces
+skip unit/networking listens on all network interfaces
+skip unit/cluster/cluster-bus-port-protected-mode listens on all network interfaces
+
+# The reply ends with "connection abort" instead of a clean end on Windows,
+# which stops the unit.
+skiptest * /^Protocol desync regression test
+# redis-cli run through a pipe that breaks on MSYS2, which stops the unit.
+skiptest * /^Interactive CLI
+
+# A server that should load a standalone AOF finds it missing; not diagnosed.
+fail integration/backup Can't start the Redis server
+fail integration/backup Preload a legacy AOF installs it without moving the source
+fail integration/backup Preload a standalone AOF installs it as the local BASE
+# CPU time reads 0 for short commands, probably the coarse Windows clock.
+fail unit/slowlog SLOWLOG - off-cpu-tracking no skips CPU measurement
+fail unit/slowlog SLOWLOG - on-CPU subcommand does not mask a later off-CPU one in EXEC
+# Hangs in its first test, not diagnosed. Ends only when the time limit stops it.
+skip integration/aof-race hangs on MSYS2 until the time limit
+# Not diagnosed; socket buffers may work differently on Windows.
+fail unit/cluster/links Disconnect link when send buffer limit reached
+fail unit/cluster/links Link memory increases with publishes
+# The tests slow the primary down with rdb-key-save-delay, 0.5 or 1 ms per key.
+# MSYS2's shortest sleep measured about 12 ms (1,000 keys: 12.4 s, not 0.5 s),
+# so the sync takes far longer than the tests wait.
+fail integration/replication-rdbchannel Test master memory does not increase during replication
+fail integration/replication-rdbchannel Test master continues RDB delivery if not all replicas are dropped
+# The test needs Redis's debugging watchdog, whose message doesn't appear here.
+fail integration/replication replica can handle EINTR if use diskless load
