@@ -3,3 +3,5 @@ bin/
 publish/
 .claude/
 __pycache__/
+# Python package downloads (pip download) never belong in the repository.
+*.whl
