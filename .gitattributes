@@ -1,11 +1,13 @@
 # Shell scripts run in MSYS2 bash, which fails on CRLF line endings; keep them
 # LF even in Windows checkouts with core.autocrlf.
 *.sh text eol=lf
-# Same bytes on every checkout: local builds name their toolchain folder after
-# this file's hash.
-toolchain/toolchain.lock text eol=lf
+# Same bytes on every checkout: local builds name their toolchain folders after
+# these files' hashes.
+toolchain/*.lock text eol=lf
 # Embedded into the exes: same bytes on every checkout keeps builds identical.
 app.manifest text eol=lf
+# cmd.exe misreads labels (goto) in batch files with LF line endings.
+scripts/*.bat text eol=crlf
 # Icon: embedded into the exes byte for byte.
 *.ico binary
 assets/redis-windows.svg text eol=lf

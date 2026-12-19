@@ -1,0 +1,10 @@
+# Tools only Redis's own test suite needs (scripts/test-suite.ps1), pinned like
+# toolchain.lock. They are kept apart from the build environment: nothing here
+# is installed into it, so the build tools and the exes stay the same.
+#
+# The packages are unpacked into a folder of their own and use the DLLs of the
+# MSYS2 environment from toolchain.lock (msys-2.0, zlib, ncurses, libintl).
+#
+# Format: msys2-package <name> <version> <file> <sha256>  (repo.msys2.org/msys/x86_64)
+msys2-package tcl 8.6.12-3 tcl-8.6.12-3-x86_64.pkg.tar.zst c3fe230ef68c4dc3121c8c0d99634ea48b2a3d449a79a01fe030bb81c69d0dc1
+msys2-package procps-ng 4.0.8-1 procps-ng-4.0.8-1-x86_64.pkg.tar.zst 7db356b0a7e1c61fa9e1422b85cd9155f18342900e2e767547cad20ab06770bb

@@ -39,6 +39,8 @@ if (-not (Test-Path -LiteralPath $python)) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($package, $staging)
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Dir) | Out-Null
+    # A half-made folder from an interrupted run would otherwise get the new one moved inside it.
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $Dir
     Move-Item -LiteralPath (Join-Path $staging 'tools') -Destination $Dir
     Remove-Item -Recurse -Force -LiteralPath $staging
 }

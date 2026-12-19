@@ -449,9 +449,14 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12
 # -Test            run the release build's tests that install nothing (SET/GET, 2,000 clients; 127.0.0.1 only)
 # -ServiceTests    also the Windows service tests (elevated PowerShell; installs and removes temporary
 #                  RedisCi* services, and registers the Event Log source "Redis", which stays)
+# -FullTests       -Test, then Redis's own test suite (about 10 minutes; see below)
 ```
 
+For a double-click instead: `scripts\rebuild.bat` builds (options are passed on, e.g. `rebuild.bat -Test`), and `scripts\run-full-tests.bat` builds and runs everything with `-FullTests` (`run-full-tests.bat -Unit unit/expire` runs single units on the last build). Both keep the window open at the end and show whether it worked. The checkout's path, and so the workspace's, must not contain spaces: Redis's makefiles can't handle them.
+
 GitHub Actions only runs when started by hand: pull requests don't build there. Test changes locally with `-Test` (and `-ServiceTests` where installing a service is allowed). The release workflow builds and tests everything again on GitHub before it publishes.
+
+`-FullTests` runs Redis's own test suite (`runtest`) on the exes just built. It installs nothing: Tcl and procps, pinned in [`toolchain/test-tools.lock`](toolchain/test-tools.lock), are unpacked into a folder of their own. Some upstream tests can't work on MSYS2; [`scripts/test-suite-known.txt`](scripts/test-suite-known.txt) lists them, and only other failures count. `scripts\test-suite.ps1 -Unit unit/expire,unit/type/list` runs single units on the last build without rebuilding.
 
 Needs only Windows PowerShell and, for `RedisService.exe`, the .NET SDK version in `global.json`. Where things end up (`<workspace>` is the checkout's parent folder):
 
@@ -463,7 +468,8 @@ Needs only Windows PowerShell and, for `RedisService.exe`, the .NET SDK version 
 | `<workspace>\work\build-<version>\SHA256SUMS`, `sections.txt`, `toolchain-report.txt` | Hashes, per-section hashes, and every package version used |
 | `<workspace>\work\build-<version>\guide\out\config\` | Configuration guide (with `-Guide`) |
 | `<workspace>\work\build-<version>\test-results.txt`, `test-tmp\` | Test results and the tests' working files (with `-Test`) |
-| `<workspace>\toolchain\` | The pinned MSYS2 (one folder per lock) and Python |
+| `<workspace>\work\test-suite-<version>\results.txt`, `logs\` | Redis test suite results and one log per unit (with `-FullTests`) |
+| `<workspace>\toolchain\` | The pinned MSYS2 (one folder per lock), Python and the test suite's tools |
 | `<workspace>\_cache\`, `<workspace>\_downloads\` | Downloaded packages, source tarballs and release zips |
 
 Builds of the same commit are meant to have identical code on any machine: the build ID comes from the source date instead of the host name and time, and the build folder is not recorded. `scripts/compare-builds.py` compares two builds section by section.

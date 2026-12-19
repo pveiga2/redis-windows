@@ -20,9 +20,24 @@ dist=Redis-$version-Windows-x64
 # Same messages, sort order and dates whatever the PC's language and time zone.
 export LC_ALL=C TZ=UTC
 
+# Deletes files and folders, trying again for up to 30 seconds: on Windows this
+# fails while another program has one of them open or is still deleting them
+# (a delete in Explorer, the search index, a virus scanner).
+remove() {
+  local try
+  for ((try = 0; try < 15; try++)); do
+    rm -rf -- "$@" 2> /dev/null && return
+    (( try == 0 )) && echo "Waiting for another program to let go of the old files in $PWD"
+    sleep 2
+  done
+  rm -rf -- "$@" && return
+  echo "Could not delete the old files in $PWD. Close Explorer windows, terminals and programs that use this folder, then try again." >&2
+  return 1
+}
+
 mkdir -p "$work"
 cd "$work"
-rm -rf "redis-$version" "$dist-msys2" "$dist-msys2-with-Service" "$dist-msys2.zip" "$dist-msys2-with-Service.zip"
+remove "redis-$version" "$dist-msys2" "$dist-msys2-with-Service" "$dist-msys2.zip" "$dist-msys2-with-Service.zip"
 
 # Compile fix for MSYS2's dlfcn.h (dladdr is hidden otherwise). Changing it a
 # second time does nothing.
@@ -134,7 +149,7 @@ mkdir -p "$dist-msys2"
 find "redis-$version" -mindepth 1 -maxdepth 2 -type f -regex '.*\(\.exe\|\.conf\)' -exec cp -f "{}" "$dist-msys2" \;
 cp "$repo/README.md" "$repo/README.zh_CN.md" "$repo/start.bat" /usr/bin/msys-2.0.dll /usr/bin/msys-gcc_s-seh-1.dll /usr/bin/msys-stdc++-6.dll "$dist-msys2"
 for library in crypto ssl; do
-  mapfile -t dlls < <(pacman -Ql libopenssl | awk -v prefix="/usr/bin/msys-$library-" 'index($2, prefix) == 1 && $2 ~ /[.]dll$/ {print $2}')
+  mapfile -t dlls < <(pacman --config /dev/null -Ql libopenssl | awk -v prefix="/usr/bin/msys-$library-" 'index($2, prefix) == 1 && $2 ~ /[.]dll$/ {print $2}')
   if (( ${#dlls[@]} != 1 )); then
     echo "Expected one installed OpenSSL $library DLL, found ${#dlls[@]}" >&2
     exit 1

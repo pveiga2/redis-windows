@@ -26,8 +26,10 @@ param(
     # Private SSH key to sign with. Its public key must be on your GitHub
     # account (Settings > SSH and GPG keys) so others can verify.
     [string]$KeyFile = (Join-Path $HOME '.ssh\id_ed25519'),
-    # Where the downloads, SHA256SUMS.sig and allowed_signers go.
-    [string]$OutDir = (Join-Path (Get-Location) "release-$Tag"),
+    # Where the downloads, SHA256SUMS.sig and allowed_signers go. Default:
+    # _downloads\signed-<tag> in the folder that holds this checkout (the
+    # workspace build-local.ps1 uses), never inside the checkout itself.
+    [string]$OutDir = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "_downloads\signed-$Tag"),
     # Attach SHA256SUMS.sig to the release with the GitHub CLI (gh).
     [switch]$Upload
 )
