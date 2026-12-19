@@ -70,7 +70,18 @@ internal sealed class MainForm : Form
         _timer.Tick += (_, _) => RefreshServices();
         Shown += (_, _) =>
         {
-            split.SplitterDistance = Math.Max(Theme.S(160), split.Height - Theme.S(290));
+            // Sizes only once the window has its real size: SplitContainer
+            // rejects minimums larger than its current height.
+            try
+            {
+                split.Panel1MinSize = Theme.S(100);
+                split.Panel2MinSize = Theme.S(120);
+                split.SplitterDistance = Math.Max(Theme.S(160), split.Height - Theme.S(290));
+            }
+            catch (Exception)
+            {
+                // A very small window: keep the default split.
+            }
             RefreshServices();
             _timer.Start();
         };
@@ -212,8 +223,6 @@ internal sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
             BackColor = Theme.WindowBack,
-            Panel1MinSize = Theme.S(120),
-            Panel2MinSize = Theme.S(140),
             SplitterWidth = Theme.S(6)
         };
         split.Panel1.Padding = new Padding(Theme.S(10), Theme.S(10), Theme.S(10), 0);
