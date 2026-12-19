@@ -58,7 +58,7 @@ The status combines those results with hand-written notes in [`windows-notes.md`
 - [`enable-module-command`](network.md#enable-module-command): No modules ship with this build.
 - [`io-threads`](threaded-i-o.md#io-threads): Works under load in CI ("io-threads 4 under load"), but whether more threads make this build faster on Windows is not benchmarked.
 - [`logfile`](general.md#logfile): Write paths in a spelling the MSYS2 runtime understands: "Path spellings on Windows" in the guide's README lists which ones CI found to work.
-- [`maxclients`](clients.md#maxclients): Set it to 2000 or lower: this build serves about 2,040 clients at once, fewer than the 3168 Redis allows.
+- [`maxclients`](clients.md#maxclients): Keep it at 2000 or lower: this build serves about 2,040 clients at once, fewer than the 3168 Redis allows.
 - [`pidfile`](general.md#pidfile): Upstream redis.conf points this at `/var/run/redis_6379.pid`, which doesn't exist in this build, so this fork's redis.conf changes it to `./redis_6379.pid` (relative to the working folder).
 - [`preload-file`](backup-restore.md#preload-file): The path must be absolute in POSIX form (it has to start with `/`), so on Windows use `/cygdrive/c/...`; `C:/...` is rejected.
 - [`save`](snapshotting.md#save): Background saves work: the MSYS2 runtime emulates `fork()` (CI check "BGSAVE, AOF rewrite, reload").
@@ -146,6 +146,18 @@ The release zips ship the upstream redis.conf with these changes:
 + # loadmodule ./modules/redisearch/redisearch.so
 + # loadmodule ./modules/redisjson/rejson.so
 + # loadmodule ./modules/redistimeseries/redistimeseries.so
+```
+
+```diff
++ #
++ # This Windows build: maxclients is set to 2000. Redis's default of 10000
++ # needs more files than the MSYS2 runtime lets a process open (about 3,200),
++ # so Redis would lower it to 3168 at startup and log a warning. And Windows
++ # refuses new connections at about 2,047 ("accept: No buffer space
++ # available"; Redis keeps running and serving the clients already connected).
++ # With 2000, a client past the limit gets Redis's 'max number of clients
++ # reached' error instead. Raise it only after testing that many connections.
++ maxclients 2000
 ```
 
 ## Running as a Windows service
