@@ -60,9 +60,8 @@ def pe(data):
     table = opt + opt_size
     for i in range(nsections):
         raw = data[table + 40 * i:table + 40 * (i + 1)]
+        # Long names show as "/<offset into the COFF string table>".
         name = raw[:8].rstrip(b"\0").decode("ascii", "replace")
-        if name.startswith("/"):  # long name in the COFF string table
-            name = "/" + name[1:]
         size, offset = struct.unpack_from("<II", raw, 16)
         sections[name] = data[offset:offset + size]
         end = max(end, offset + size)

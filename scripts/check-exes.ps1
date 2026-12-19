@@ -231,7 +231,10 @@ foreach ($exe in $exes) {
         # Version output: Redis version, commit, toolchain lock hash.
         $lock = Join-Path $PSScriptRoot '..\toolchain\toolchain.lock'
         $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash.ToLower()
-        $versionText = (& $exe.FullName --version 2>&1 | Out-String)
+        # Continue: Windows PowerShell 5.1 would stop on any line it writes to stderr.
+        $ErrorActionPreference = 'Continue'
+        $versionText = (& $exe.FullName --version 2>&1 | ForEach-Object { "$_" } | Out-String)
+        $ErrorActionPreference = 'Stop'
         Write-Host $versionText
         if ($versionText -notmatch "(?m)^Redis version:\s+$([regex]::Escape($Version))\s*$") { $failures += "RedisService.exe --version: no 'Redis version: $Version'" }
         if ($versionText -notmatch "(?m)^redis-server:\s+Redis server v=$([regex]::Escape($Version)) ") { $failures += "RedisService.exe --version: redis-server.exe does not report $Version" }
