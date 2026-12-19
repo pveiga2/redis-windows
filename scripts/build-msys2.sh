@@ -3,7 +3,7 @@
 # pinned MSYS2 environment. The release workflow and local builds both run this
 # script through scripts/build-msys2.ps1, so the build steps are the same too.
 #
-# Usage: build-msys2.sh <version> <tarball> <work-dir> [<RedisService publish dir>]
+# Usage: build-msys2.sh <version> <tarball> <work-dir> [<publish dir: RedisService.exe, RedisManager.exe>]
 # Leaves in <work-dir>:
 #   Redis-<version>-Windows-x64-msys2/  and .zip
 #   Redis-<version>-Windows-x64-msys2-with-Service/ and .zip (if a publish dir is given)
@@ -196,7 +196,7 @@ set_maxclients "$dist-msys2/sentinel.conf" '^port 26379$' "
 # at about 2,047 anyway."
 zip -q -r "$dist-msys2.zip" "$dist-msys2"
 
-# Service package (with RedisService.exe)
+# Service package (with RedisService.exe and RedisManager.exe)
 if [ -n "$publish" ]; then
   cp -r "$dist-msys2" "$dist-msys2-with-Service"
   cp "$publish"/* "$dist-msys2-with-Service/"
