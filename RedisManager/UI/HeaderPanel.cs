@@ -42,7 +42,8 @@ internal sealed class HeaderPanel : Panel
         var right = _isAdmin
             ? $"Redis {BuildInfo.RedisVersion} for Windows"
             : "Read only: not running as administrator";
-        var size = TextRenderer.MeasureText(g, right, Theme.SubtitleFont, Size.Empty, flags);
+        // Measured without EndEllipsis: with no width to fit in, that would shorten the result.
+        var size = TextRenderer.MeasureText(g, right, Theme.SubtitleFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         var pill = new Rectangle(Width - size.Width - Theme.S(40), (Height - size.Height - Theme.S(8)) / 2, size.Width + Theme.S(20), size.Height + Theme.S(8));
         if (pill.Left > textLeft + Theme.S(260))
         {
@@ -50,7 +51,7 @@ internal sealed class HeaderPanel : Panel
             using var brush = new SolidBrush(_isAdmin ? Color.FromArgb(48, 52, 58) : Theme.Failed);
             g.FillPath(brush, path);
             TextRenderer.DrawText(g, right, Theme.SubtitleFont, new Point(pill.Left + Theme.S(10), pill.Top + Theme.S(4)),
-                _isAdmin ? Theme.HeaderSubText : Color.White, flags);
+                _isAdmin ? Theme.HeaderSubText : Color.White, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
 
         // A thin Redis-red line along the bottom.

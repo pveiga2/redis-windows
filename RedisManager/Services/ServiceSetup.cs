@@ -98,15 +98,30 @@ internal static class ServiceSetup
             }
         }
 
-        progress.Report($"Installing {request.ServiceName} with RedisService.exe...");
-        var result = CommandRunner.Run(RedisServiceExe, Arguments(request), TimeSpan.FromMinutes(2));
-        if (result.ExitCode != 0)
+        // A config file created here is removed again if no service came of it.
+        void RemoveCreatedConfig()
         {
             if (createdConfig && !ServiceExists(request.ServiceName))
             {
                 try { File.Delete(request.ConfigFile); }
                 catch (Exception) { /* leave it; it is only a copy */ }
             }
+        }
+
+        progress.Report($"Installing {request.ServiceName} with RedisService.exe...");
+        CommandResult result;
+        try
+        {
+            result = CommandRunner.Run(RedisServiceExe, Arguments(request), TimeSpan.FromMinutes(2));
+        }
+        catch (Exception)
+        {
+            RemoveCreatedConfig();
+            throw;
+        }
+        if (result.ExitCode != 0)
+        {
+            RemoveCreatedConfig();
             throw new OperationFailedException(
                 result.ExitCode == -1 ? "RedisService.exe install did not finish in time." : $"RedisService.exe could not install {request.ServiceName} (exit code {result.ExitCode}).",
                 result.Output);

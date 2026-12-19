@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace RedisManager.Services;
@@ -18,8 +18,7 @@ internal static class CommandRunner
     public static CommandResult Run(string exe, IEnumerable<string> arguments, TimeSpan timeout)
     {
         var output = new StringBuilder();
-        // Console programs write in the OEM code page when their output is redirected.
-        var encoding = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+        var encoding = ConsoleEncoding();
         var startInfo = new ProcessStartInfo(exe, RedisPaths.JoinArguments(arguments))
         {
             UseShellExecute = false,
@@ -61,6 +60,30 @@ internal static class CommandRunner
         }
         process.WaitForExit(); // let the output readers finish
         return new CommandResult(process.ExitCode, Snapshot(output));
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetOEMCP();
+
+    /// <summary>
+    /// The encoding a console program writes in when its output is redirected:
+    /// the system's OEM code page (what GetOEMCP returns, not the user
+    /// culture's OEMCodePage, which is 1 for some locales). UTF-8 if Windows
+    /// uses UTF-8 or the code page isn't available.
+    /// </summary>
+    private static Encoding ConsoleEncoding()
+    {
+        try
+        {
+            var codePage = (int)GetOEMCP();
+            if (codePage > 1)
+                return Encoding.GetEncoding(codePage);
+        }
+        catch (Exception)
+        {
+            // Unknown code page: fall through.
+        }
+        return new UTF8Encoding(false);
     }
 
     private static string Snapshot(StringBuilder output)
