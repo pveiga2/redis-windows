@@ -69,13 +69,16 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Publish RedisService.exe
+      - name: Publish RedisService.exe and RedisManager.exe
         run: |
           dotnet --version
           # RedisVersion: the version shown in Properties > Details.
-          dotnet publish -c Release -r win-x64 --sc -o publish -p:RedisVersion=$env:RELEASE_VERSION
+          dotnet publish RedisService.csproj -c Release -r win-x64 --sc -o publish -p:RedisVersion=$env:RELEASE_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish RedisManager/RedisManager.csproj -c Release -o publish -p:RedisVersion=$env:RELEASE_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload source and RedisService.exe
+      - name: Upload source, RedisService.exe and RedisManager.exe
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: redis-source
@@ -166,7 +169,7 @@ jobs:
         run: |
           # SHA-256 of both zips and of every exe and dll inside them (the
           # with-Service folder holds all of them; the plain zip has the same
-          # files minus RedisService.exe).
+          # files minus RedisService.exe and RedisManager.exe).
           function Get-Sha256([string]$path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLower() }
           $lines = @('| File | SHA-256 |', '|------|---------|')
           foreach ($zip in "${{ env.REDIS_DIST }}-msys2.zip", "${{ env.REDIS_DIST }}-msys2-with-Service.zip") {
@@ -386,7 +389,8 @@ jobs:
             '- Built and tested on a GitHub-hosted Windows runner, with every action pinned to a commit and no build caches.'
             '- Toolchain: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in `toolchain/toolchain.lock`, the .NET SDK in `global.json` and NuGet packages in `packages.lock.json` of the tagged commit. `scripts/build-local.ps1` builds with the same versions on any Windows PC.'
             '- `RedisService.exe` (with-Service zip) runs Redis as a Windows service under a low-privilege account, saves on stop, restarts Redis after a crash.'
-            '- Self-contained: needs 64-bit Windows 10 or Windows Server 2016 or later and nothing else (no Visual C++ Redistributable, no .NET runtime, no MSYS2). The Redis programs use only the DLLs in the zip and Windows system DLLs; `RedisService.exe` has the .NET runtime built in.'
+            '- `RedisManager.exe` (with-Service zip) lists the Redis services on a PC and starts, stops, adds and removes them in a window.'
+            '- Self-contained: needs 64-bit Windows 10 or Windows Server 2016 or later and nothing else (no Visual C++ Redistributable, no .NET runtime, no MSYS2). The Redis programs use only the DLLs in the zip and Windows system DLLs; `RedisService.exe` has the .NET runtime built in; `RedisManager.exe` uses the .NET Framework 4.6.2 or later that is part of Windows.'
             '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service, Event Log entries, and every exe's version details, DEP flag and manifest.'
             ''
             '## Known limits'
