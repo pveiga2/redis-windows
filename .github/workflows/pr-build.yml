@@ -1,11 +1,24 @@
 name: PR Build
 
-# Builds and tests both variants on every pull request, without publishing
-# a release.
+# Builds and tests the MSYS2 build on every pull request, without publishing
+# a release. Redis's own (long) test suite runs separately: see test-suite.yml.
 on:
   pull_request:
     branches: [main]
+    # Skip pull requests that only change documentation. tools/ is listed
+    # again because tools/config-guide/*.md feed the configuration guide.
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!LICENSE'
+      - 'tools/**'
   workflow_dispatch:
+
+# A new commit on a pull request cancels the run for the previous commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
