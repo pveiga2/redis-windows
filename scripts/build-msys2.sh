@@ -52,8 +52,10 @@ export SOURCE_DATE_EPOCH
 
 cd "redis-$version/src" && ./mkreleasehdr.sh
 sed -i 's/\"\;/\"/' asciilogo.h
+# Startup banner: this fork's address (the build comes from here, not from
+# the original redis-windows project).
 echo '" Redis for Windows Project Home \n"' >> asciilogo.h
-echo '" https://github.com/redis-windows/redis-windows  \n\n";' >> asciilogo.h
+echo '" https://github.com/pveiga2/redis-windows  \n\n";' >> asciilogo.h
 sed -i 's/all: \(.*\) module_tests$/all: \1/' Makefile
 
 # Windows version details (Properties > Details: description, file and
