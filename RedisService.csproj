@@ -12,9 +12,21 @@
 		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
 		<OutputType>exe</OutputType>
 		<PublishDir>.\publish</PublishDir>
-		<Version>2.0.0</Version>
-		<AssemblyVersion>2.0.0.0</AssemblyVersion>
-		<FileVersion>2.0.0.0</FileVersion>
+		<!-- Windows version details (Properties > Details), the same as the Redis exes:
+		     the build passes the Redis version it packages, -p:RedisVersion=8.12.2. -->
+		<RedisVersion Condition="'$(RedisVersion)' == ''">0.0.0</RedisVersion>
+		<Version>$(RedisVersion)</Version>
+		<AssemblyVersion>$(RedisVersion).0</AssemblyVersion>
+		<FileVersion>$(RedisVersion).0</FileVersion>
+		<InformationalVersion>$(RedisVersion)</InformationalVersion>
+		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+		<AssemblyTitle>Redis Windows service</AssemblyTitle>
+		<Product>Redis $(RedisVersion) for Windows (redis-windows fork build)</Product>
+		<Copyright>Copyright (c) redis-windows contributors. Licensed under the Apache License 2.0.</Copyright>
+		<GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
+		<!-- asInvoker, Windows 10+ and long paths; the same manifest as the Redis exes. -->
+		<ApplicationManifest>app.manifest</ApplicationManifest>
+		<ApplicationIcon>assets/redis-windows.ico</ApplicationIcon>
 		<!-- Same build on every machine: exact package versions from packages.lock.json
 		     (the SDK itself is pinned in global.json), and no local paths in the exe. -->
 		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
@@ -24,12 +36,27 @@
 
 	<ItemGroup>
 		<!-- docs/ and tools/ hold the configuration guide and its generator, toolchain/ and
-		     scripts/ the build pins and scripts, the json files the SDK and NuGet pins:
+		     scripts/ the build pins and scripts, assets/ the icon (embedded, not shipped), the json files the SDK and NuGet pins:
 		     none of them are service files. -->
-		<Compile Remove="docs/**;tools/**;toolchain/**;scripts/**" />
-		<Content Remove="docs/**;tools/**;toolchain/**;scripts/**;global.json;packages.lock.json" />
-		<None Remove="docs/**;tools/**;toolchain/**;scripts/**;global.json;packages.lock.json" />
+		<Compile Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**" />
+		<Content Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;global.json;packages.lock.json" />
+		<None Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;global.json;packages.lock.json" />
 	</ItemGroup>
+
+	<!-- Recorded in the exe for "RedisService.exe version": the Redis version,
+	     the commit of this repository (from .git, read by the SDK's source control
+	     support) and the SHA-256 of the pinned toolchain. All the same for a
+	     local and a CI build of the same commit. -->
+	<Target Name="AddBuildMetadata" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="InitializeSourceControlInformation">
+		<GetFileHash Files="toolchain/toolchain.lock" Algorithm="SHA256">
+			<Output TaskParameter="Hash" PropertyName="ToolchainLockSha256" />
+		</GetFileHash>
+		<ItemGroup>
+			<AssemblyMetadata Include="RedisVersion" Value="$(RedisVersion)" />
+			<AssemblyMetadata Include="BuildCommit" Value="$(SourceRevisionId)" />
+			<AssemblyMetadata Include="ToolchainLockSha256" Value="$(ToolchainLockSha256.ToLowerInvariant())" />
+		</ItemGroup>
+	</Target>
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />

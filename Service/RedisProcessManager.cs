@@ -126,14 +126,15 @@ public class RedisProcessManager : IDisposable
     /// waits up to GracefulShutdownTimeoutMs for it to exit, and only then
     /// force-kills it. A force-kill loses writes made since the last save.
     /// </summary>
-    public async Task StopAsync(CancellationToken cancellationToken = default)
+    public async Task<StopResult> StopAsync(CancellationToken cancellationToken = default)
     {
         var process = _redisProcess;
         if (process == null || process.HasExited)
         {
             _logger?.LogDebug("Redis process is not running");
-            return;
+            return StopResult.NotRunning;
         }
+        var result = StopResult.Graceful;
 
         _stopping = true;
         _logger?.LogInformation("Stopping Redis (graceful timeout {TimeoutMs} ms)...", _config.GracefulShutdownTimeoutMs);
@@ -152,6 +153,7 @@ public class RedisProcessManager : IDisposable
         catch (OperationCanceledException)
         {
             _logger?.LogError("Redis did not exit within {TimeoutMs} ms; force-killing it. Unsaved writes are lost.", _config.GracefulShutdownTimeoutMs);
+            result = StopResult.ForceKilled;
             try
             {
                 process.Kill(entireProcessTree: true);
@@ -171,6 +173,7 @@ public class RedisProcessManager : IDisposable
         try { process.WaitForExit(2000); } catch { }
 
         CleanupProcess();
+        return result;
     }
 
     /// <summary>
@@ -410,6 +413,19 @@ public class RedisProcessManager : IDisposable
         CleanupProcess();
         _startLock.Dispose();
     }
+}
+
+/// <summary>
+/// How StopAsync ended Redis.
+/// </summary>
+public enum StopResult
+{
+    /// <summary>Redis was not running.</summary>
+    NotRunning,
+    /// <summary>Redis shut down by itself after SHUTDOWN (it saved according to redis.conf).</summary>
+    Graceful,
+    /// <summary>Redis did not exit in time and was killed; unsaved writes are lost.</summary>
+    ForceKilled
 }
 
 /// <summary>

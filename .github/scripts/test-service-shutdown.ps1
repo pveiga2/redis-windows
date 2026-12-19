@@ -1,7 +1,9 @@
 # Installs the packaged RedisService as a real Windows service and checks:
 # - it runs as its own virtual account (NT SERVICE\<name>), not LocalSystem;
 # - stopping the service makes Redis save, so a key survives a restart;
-# - if redis-server is killed, Windows restarts the service automatically.
+# - if redis-server is killed, Windows restarts the service automatically;
+# - each start, clean stop and crash is in the Application event log
+#   (source "Redis", event IDs 1000, 1001 and 1002).
 # Uses a password (requirepass) so the shutdown path must authenticate.
 param(
     [Parameter(Mandatory = $true)][string]$Dist
@@ -36,6 +38,7 @@ function Wait-RedisReady {
     throw "Redis did not answer PING on port $port"
 }
 
+$testStart = Get-Date
 try {
     & (Join-Path $Dist 'RedisService.exe') install --service-name $service -c $conf --dir $data --port $port --start-mode manual
     if ($LASTEXITCODE -ne 0) { throw 'Service install failed' }
@@ -85,6 +88,20 @@ try {
     $value = Invoke-Cli GET persist_key
     if ($value -ne 'persist_value') { throw "Key lost after crash restart, got: '$value'" }
     Write-Output "Crash recovery test passed (restarted in $i s)"
+
+    # Event Log: install registered the "Redis" source; the service account
+    # wrote a start event for each of the 3 starts, a stop event for the
+    # clean stop and a crash event for the kill.
+    $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Redis'; StartTime = $testStart } -ErrorAction SilentlyContinue)
+    $events | Sort-Object TimeCreated | Format-Table TimeCreated, Id, LevelDisplayName, @{ n = 'Message'; e = { ($_.Message -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1).Trim() } } -AutoSize -Wrap
+    $count = @{}
+    foreach ($id in 1000, 1001, 1002) { $count[$id] = @($events | Where-Object Id -eq $id).Count }
+    if ($count[1000] -lt 3) { throw "Expected 3 'Redis started' events (1000), found $($count[1000])" }
+    if ($count[1001] -lt 1) { throw "Expected a 'Redis stopped' event (1001), found none" }
+    if ($count[1002] -lt 1) { throw "Expected a 'Redis exited unexpectedly' event (1002), found none" }
+    $crash = $events | Where-Object Id -eq 1002 | Select-Object -First 1
+    if ($crash.LevelDisplayName -ne 'Error' -and $crash.Level -ne 2) { throw "The crash event is not an error: $($crash.LevelDisplayName)" }
+    Write-Output 'Event log test passed'
 }
 catch {
     # The service host only logs warnings and errors to the event log, and

@@ -33,6 +33,14 @@ The zips are self-contained: nothing needs to be installed first. No Visual C++ 
 
 Checked from the import tables of the 8.12.2 release files.
 
+**Exploit protection.** The Redis programs are marked DEP-compatible (64-bit Windows enforces DEP for them in any case). They are not built for ASLR: MSYS2's `fork()` emulation, which Redis uses for background saves, needs the program at the same address in both processes, so don't force "Mandatory ASLR" on them in Windows Exploit Protection. GCC can't build Control Flow Guard. `RedisService.exe` has ASLR (high entropy), DEP and Control Flow Guard. Every exe has an application manifest: runs with the rights of whoever starts it (never asks for elevation), targets Windows 10 and later, and accepts long paths. The release build checks all of this (`scripts/check-exes.ps1`).
+
+**Icon.** Every exe carries the project icon, `assets/redis-windows.ico` (drawn from `assets/redis-windows.svg`), a yellow R on a dark tile. It is this fork's own mark, not the Redis logo.
+
+**Build information.** `RedisService.exe --version` prints the Redis version, what `redis-server.exe` next to it reports, the commit of this repository it was built from and the SHA-256 of `toolchain/toolchain.lock`.
+
+**Version details.** Right-click an exe, Properties > Details shows its description, the Redis version as file and product version, the product name "Redis &lt;version&gt; for Windows (redis-windows fork build)" and the copyright line. The Redis programs are marked English (United States); `RedisService.exe`, like every .NET app, shows Language Neutral. `redis-sentinel.exe`, `redis-check-aof.exe` and `redis-check-rdb.exe` are copies of `redis-server.exe` (Redis picks the mode from the file name), so they show its details. The DLLs are MSYS2's and OpenSSL's own files and keep their own details. These builds are not official Redis Ltd releases.
+
 ## Usage
 
 ### Option 1: RedisService.exe (Recommended)
@@ -112,7 +120,7 @@ Options:
                            LocalSystem for the old, fully privileged behaviour)
   --password <PASSWORD>    Password for --account, only for a regular user
   -h, --help               Show help
-  -v, --version            Show version
+  -v, --version            Show the Redis version, build commit and toolchain hash
 ```
 
 ## Service Settings
@@ -157,7 +165,21 @@ With `--log-dir`, the service writes three files there, named like WinSW's:
 | `reset` | Truncate the files at each start |
 | `none` | Discard Redis output |
 
-The wrapper log always appends and is rolled by size with the same `--log-size` and `--log-keep`, so it never grows without limit. Warnings and errors also go to the Windows Application event log.
+The wrapper log always appends and is rolled by size with the same `--log-size` and `--log-keep`, so it never grows without limit.
+
+### Event Log
+
+The service writes to the Windows Application event log, source `Redis`, so monitoring can alert on these event IDs:
+
+| ID | Level | When |
+|----|-------|------|
+| 1000 | Information | Redis started (version, PID, config file) |
+| 1001 | Information | Redis stopped cleanly after a stop request (it saved according to redis.conf) |
+| 1002 | Error | Redis exited unexpectedly; Windows restarts the service |
+| 1003 | Error | Redis failed to start |
+| 1004 | Error | Redis did not exit in time after a stop request and was killed (unsaved writes lost) |
+
+Other warnings and errors, including Redis's standard error, go there too. Registering the source needs an administrator, so `install` does it; `uninstall` leaves it, so earlier events stay readable. A service installed by an older version writes no events until it is installed again.
 
 ### Replacing WinSW
 

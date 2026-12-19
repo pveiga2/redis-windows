@@ -40,6 +40,72 @@ sed -i 's/\"\;/\"/' asciilogo.h
 echo '" Redis for Windows Project Home \n"' >> asciilogo.h
 echo '" https://github.com/redis-windows/redis-windows  \n\n";' >> asciilogo.h
 sed -i 's/all: \(.*\) module_tests$/all: \1/' Makefile
+
+# Windows version details (Properties > Details: description, file and
+# product version, product name, copyright, language English (US)). windres
+# from the pinned toolchain makes a version resource for each exe Redis links.
+# Nothing in it depends on the time or the machine, so builds stay the same
+# everywhere. redis-sentinel, redis-check-aof and redis-check-rdb are copies of
+# redis-server (Redis picks the mode from the file name), so they show
+# redis-server's details, original file name included.
+redis_version=$(sed -n 's/^#define REDIS_VERSION "\(.*\)"$/\1/p' version.h)
+if [[ ! $redis_version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+  echo "Unexpected REDIS_VERSION '$redis_version' in version.h" >&2
+  exit 1
+fi
+file_version="${BASH_REMATCH[1]},${BASH_REMATCH[2]},${BASH_REMATCH[3]},0"
+# Application manifest (asInvoker, Windows 10+, long paths), shared with
+# RedisService.exe. It takes the place of MSYS2's default manifest, which gcc
+# links last: ld keeps ours and drops the default one.
+cp "$repo/app.manifest" app.manifest
+# Icon (assets/redis-windows.ico, made from assets/redis-windows.svg).
+cp "$repo/assets/redis-windows.ico" redis-windows.ico
+write_version_resource() {
+  local name=$1 description=$2
+  cat > "$name-version.rc" <<RC
+1 VERSIONINFO
+FILEVERSION $file_version
+PRODUCTVERSION $file_version
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0x0
+FILEOS 0x40004
+FILETYPE 0x1
+FILESUBTYPE 0x0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "$description"
+      VALUE "FileVersion", "$redis_version"
+      VALUE "InternalName", "$name"
+      VALUE "OriginalFilename", "$name.exe"
+      VALUE "ProductName", "Redis $redis_version for Windows (redis-windows fork build)"
+      VALUE "ProductVersion", "$redis_version"
+      VALUE "LegalCopyright", "Copyright (c) 2009-Present, Redis Ltd. Licensed under RSALv2, SSPLv1 or AGPLv3."
+      VALUE "Comments", "Not an official Redis Ltd release. Built from the official Redis $redis_version source release with MSYS2: https://github.com/pveiga2/redis-windows"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+1 24 "app.manifest"
+1 ICON "redis-windows.ico"
+RC
+  # .res, not .o: the Makefile's first run deletes *.o.
+  windres -O coff -i "$name-version.rc" -o "$name-version.res"
+}
+write_version_resource redis-server "Redis server"
+write_version_resource redis-cli "Redis command line client"
+write_version_resource redis-benchmark "Redis benchmark tool"
+# Link each into its exe: redis-server-version.res into redis-server, etc.
+sed -i 's/ -o \$@ \$^ / -o $@ $^ $@-version.res /' Makefile
+if (( $(grep -c -F ' -o $@ $^ $@-version.res ' Makefile) != 3 )); then
+  echo "Expected to add the version resource to 3 link lines in src/Makefile" >&2
+  exit 1
+fi
 cd ..
 
 # OPTIMIZATION=-O2 (not CFLAGS) so Redis doesn't add -flto: with LTO on MSYS2,
@@ -55,7 +121,12 @@ cd ..
 # -ffile-prefix-map: the debug information records the build folder; writing
 # it as "." makes the exes the same wherever they are built (CI: D:\a\...,
 # a PC: E:\redis_build\work\...). It changes no code.
-make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096 -ffile-prefix-map=$PWD=." -j"$(nproc)" build core
+# --nxcompat marks the exes DEP-compatible (Windows enforces DEP for every
+# 64-bit process anyway; the mark is for scanners and Exploit Protection).
+# No ASLR (--dynamicbase): MSYS2's fork() emulation, which BGSAVE uses, needs
+# the exe at the same address in parent and child. No Control Flow Guard: gcc
+# can't build it.
+make BUILD_TLS=yes OPTIMIZATION=-O2 CFLAGS="-Wno-char-subscripts -DFD_SETSIZE=4096 -ffile-prefix-map=$PWD=." LDFLAGS="-Wl,--nxcompat" -j"$(nproc)" build core
 cd ..
 
 # Basic package (without service)

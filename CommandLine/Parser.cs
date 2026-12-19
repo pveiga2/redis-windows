@@ -296,7 +296,7 @@ Options:
                            LocalSystem for the old, fully privileged behaviour)
   --password <PASSWORD>    Password for --account, only for a regular user
   -h, --help               Show help
-  -v, --version            Show version
+  -v, --version            Show the Redis version, build commit and toolchain hash
 
 Examples:
   RedisService.exe install -c redis.conf --port 6380
@@ -308,13 +308,58 @@ Examples:
     }
 
     /// <summary>
-    /// Print the version information
+    /// Print the version information: this build's Redis version, the
+    /// version redis-server.exe next to this program reports, the commit it
+    /// was built from and the hash of the pinned toolchain.
     /// </summary>
     public static void PrintVersion()
     {
-        var version = typeof(CommandLineParser).Assembly.GetName().Version;
-        Console.WriteLine($"RedisService version {version?.ToString() ?? "1.0.0"}");
-        Console.WriteLine("Redis Windows Service Wrapper");
-        Console.WriteLine("https://github.com/redis-windows/redis-windows");
+        Console.WriteLine($"RedisService {BuildInfo.FileVersion}");
+        Console.WriteLine($"Product:         {BuildInfo.Product}");
+        Console.WriteLine($"Redis version:   {BuildInfo.RedisVersion}");
+        Console.WriteLine($"redis-server:    {RedisServerVersion()}");
+        Console.WriteLine($"Build commit:    {BuildInfo.Commit}");
+        Console.WriteLine($"Toolchain lock:  sha256 {BuildInfo.ToolchainLockSha256}");
+        Console.WriteLine("Source:          https://github.com/pveiga2/redis-windows");
+        Console.WriteLine("Not an official Redis Ltd release.");
+    }
+
+    /// <summary>
+    /// Runs "redis-server.exe --version" from this program's folder, so a
+    /// mismatched redis-server.exe shows up here.
+    /// </summary>
+    private static string RedisServerVersion()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "redis-server.exe");
+        if (!File.Exists(path))
+            return "redis-server.exe not found next to this program";
+
+        try
+        {
+            var startInfo = new System.Diagnostics.ProcessStartInfo(path, "--version")
+            {
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using var process = System.Diagnostics.Process.Start(startInfo);
+            if (process == null)
+                return "could not run redis-server.exe --version";
+            var output = process.StandardOutput.ReadToEndAsync();
+            var errors = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(10000))
+            {
+                try { process.Kill(); } catch { }
+                return "redis-server.exe --version did not finish";
+            }
+            var text = (output.Result + errors.Result).Trim();
+            return text.Length > 0 ? text : $"no output (exit code {process.ExitCode})";
+        }
+        catch (Exception ex)
+        {
+            return $"could not run redis-server.exe --version: {ex.Message}";
+        }
     }
 }

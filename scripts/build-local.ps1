@@ -104,13 +104,15 @@ if (-not $NoService) {
     Push-Location $repoRoot
     try {
         Invoke-Native { dotnet --version } 'dotnet --version (is the SDK in global.json installed? -NoService skips it)'
-        Invoke-Native { dotnet publish -c Release -r win-x64 --sc -o $publish } 'dotnet publish'
+        Invoke-Native { dotnet publish -c Release -r win-x64 --sc -o $publish -p:RedisVersion=$Version } 'dotnet publish'
     } finally { Pop-Location }
 }
 
 # 3. Redis in the pinned MSYS2 environment.
 & (Join-Path $PSScriptRoot 'build-msys2.ps1') -Root $msysRoot -Cache $cache -Version $Version `
     -Tarball $tarball -WorkDir $work -PublishDir $publish
+$package = if ($NoService) { "$dist-msys2" } else { "$dist-msys2-with-Service" }
+& (Join-Path $PSScriptRoot 'check-exes.ps1') -Dist (Join-Path $work $package) -Version $Version
 
 # 4. Hashes in the release's SHA256SUMS format, plus the toolchain used.
 Push-Location $work
@@ -132,7 +134,6 @@ $python = & (Join-Path $PSScriptRoot 'python-env.ps1') -Dir (Join-Path $Workspac
 
 # Per-section hashes, the same listing the release workflow prints, so builds
 # on two machines can be compared without copying the files.
-$package = if ($NoService) { "$dist-msys2" } else { "$dist-msys2-with-Service" }
 $ErrorActionPreference = 'Continue'
 $sections = & $python -I (Join-Path $PSScriptRoot 'compare-builds.py') --list (Join-Path $work $package)
 $ErrorActionPreference = 'Stop'
