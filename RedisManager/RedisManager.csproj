@@ -16,6 +16,10 @@
 		<RootNamespace>RedisManager</RootNamespace>
 		<AssemblyName>RedisManager</AssemblyName>
 		<PlatformTarget>x64</PlatformTarget>
+		<!-- Set explicitly: the SDK infers win-x64 for a .NET Framework exe only when it
+		     builds on Windows, and the lock file must list the same runtime everywhere. -->
+		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+		<SelfContained>false</SelfContained>
 		<Prefer32Bit>false</Prefer32Bit>
 		<HighEntropyVA>true</HighEntropyVA>
 		<DebugType>embedded</DebugType>
