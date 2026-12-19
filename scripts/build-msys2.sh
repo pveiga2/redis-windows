@@ -164,6 +164,34 @@ if grep -q '^loadmodule ' "$dist-msys2/redis.conf"; then
   echo "redis.conf still loads modules" >&2
   exit 1
 fi
+# maxclients 2000 instead of Redis's 10000, in redis.conf and sentinel.conf.
+# The MSYS2 runtime lets a process open about 3,200 files, so Redis lowers
+# 10000 to 3168 at startup and logs a warning; and Windows refuses new
+# connections at about 2,047 anyway (CI, "Many clients at once" in the config
+# guide). The comment goes after the line given, then "maxclients 2000".
+set_maxclients() {
+  local file=$1 after=$2 comment=$3
+  printf '%s\nmaxclients 2000\n' "$comment" > maxclients.txt
+  sed -i "/$after/r maxclients.txt" "$file"
+  rm -f maxclients.txt
+  if (( $(grep -c '^maxclients ' "$file") != 1 )) || ! grep -q '^maxclients 2000$' "$file"; then
+    echo "Could not set maxclients 2000 in $file" >&2
+    exit 1
+  fi
+}
+set_maxclients "$dist-msys2/redis.conf" '^# maxclients 10000$' "#
+# This Windows build: maxclients is set to 2000. Redis's default of 10000
+# needs more files than the MSYS2 runtime lets a process open (about 3,200),
+# so Redis would lower it to 3168 at startup and log a warning. And Windows
+# refuses new connections at about 2,047 (\"accept: No buffer space
+# available\"; Redis keeps running and serving the clients already connected).
+# With 2000, a client past the limit gets Redis's 'max number of clients
+# reached' error instead. Raise it only after testing that many connections."
+set_maxclients "$dist-msys2/sentinel.conf" '^port 26379$' "
+# This Windows build: at most 2000 connections. Redis's default of 10000 needs
+# more files than the MSYS2 runtime lets a process open, so Redis would lower
+# it to 3168 at startup and log a warning, and Windows refuses new connections
+# at about 2,047 anyway."
 zip -q -r "$dist-msys2.zip" "$dist-msys2"
 
 # Service package (with RedisService.exe)

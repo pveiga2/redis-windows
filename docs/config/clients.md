@@ -10,7 +10,7 @@ Part of the [Redis 8.12.2 configuration guide for Windows](README.md). Descripti
 
 **Windows: ⚠️ Works, with caveats**
 
-Set it to 2000 or lower: this build serves about 2,040 clients at once, fewer than the 3168 Redis allows. Redis lowers `maxclients` from 10000 to 3168 at startup because the MSYS2 runtime allows a process 3,200 open files (CONFIG SET above 3168 fails), but in CI the runtime's socket layer refuses the 2,047th connection ("accept: No buffer space available"); Redis drops that connection and keeps serving the others (CI checks "maxclients 10000" and "Many clients at once").
+Keep it at 2000 or lower: this build serves about 2,040 clients at once, fewer than the 3168 Redis allows. This fork's `redis.conf` and `sentinel.conf` set `maxclients 2000`; without it Redis lowers `maxclients` from 10000 to 3168 at startup, with a warning in the log, because the MSYS2 runtime allows a process 3,200 open files (CONFIG SET above 3168 fails). But in CI the runtime's socket layer refuses the 2,047th connection ("accept: No buffer space available"); Redis drops that connection and keeps serving the others (CI checks "maxclients 10000" and "Many clients at once").
 
 Latency also grows with the number of open connections, because this build's event loop is `select()`: see the PING round trips in the "Many clients at once" details. This fork builds Redis with `-DFD_SETSIZE=4096`. With the MSYS2 default of 1024, which upstream redis-windows builds use, the server crashed in CI at about 1,140 connections.
 
@@ -20,6 +20,7 @@ Latency also grows with the number of open connections, because this build's eve
 | Default | `3168` |
 | Default on Linux | `10000` |
 | Change at runtime | yes, with CONFIG SET |
+| This fork's redis.conf sets | `2000` |
 
 | Check | Windows | Linux |
 |---|---|---|

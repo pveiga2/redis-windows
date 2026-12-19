@@ -391,7 +391,7 @@ jobs:
             ''
             '## Known limits'
             ''
-            '- About 2,040 simultaneous client connections at most: past that the MSYS2 socket layer refuses new connections (the server keeps running). Redis reports maxclients 3168, so set `maxclients 2000` or lower.'
+            '- About 2,040 simultaneous client connections at most: past that the MSYS2 socket layer refuses new connections (the server keeps running). The zips' redis.conf and sentinel.conf set `maxclients 2000` (without it Redis lowers the default of 10000 to 3168 and logs a warning); keep any other config at 2000 or lower.'
             '- Latency grows with the number of open connections, because the event loop uses select() on MSYS2.'
             '- No Redis 8 modules (JSON, Search, time series, probabilistic types).'
           ) | Out-File -FilePath release_body.txt
