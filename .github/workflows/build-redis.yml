@@ -90,6 +90,11 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
+    env:
+      # Builds that don't publish (pull requests, test builds) reuse cached
+      # downloads and unchanged Redis binaries. A release never restores or
+      # saves a cache: it downloads and compiles everything from scratch.
+      USE_CACHE: ${{ !inputs.publish_release }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -104,13 +109,95 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=${{ needs.prepare.outputs.release_version }}"
           Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=${{ needs.prepare.outputs.redis_dist }}"
 
+      # Downloaded toolchain files (MSYS2 installer and packages, Python), keyed
+      # on toolchain.lock. Only saves downloads: every file is checked against
+      # its SHA-256 in the lock before use, and a missing or damaged file is
+      # downloaded again. MSYS2 itself is still installed fresh every run.
+      - name: Restore toolchain downloads
+        id: toolchain-cache
+        if: ${{ env.USE_CACHE == 'true' }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}\toolchain-cache
+          key: toolchain-downloads-${{ hashFiles('toolchain/toolchain.lock') }}
+
+      # Redis binaries from an earlier run of the same pull request (or of main),
+      # reused only if every input of the Redis build is the same: the verified
+      # source tarball, toolchain.lock, the build scripts and every repository
+      # file that goes into the package. Any change to one of them changes the
+      # key and Redis is compiled again. Exact key only, no partial matches.
+      - name: Restore Redis build
+        id: redis-cache
+        if: ${{ env.USE_CACHE == 'true' }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ env.REDIS_DIST }}-msys2
+            ${{ env.REDIS_DIST }}-msys2.zip
+            redis-build-cache.sha256
+            redis-build-cache.origin
+          key: redis-msys2-v1-${{ env.RELEASE_VERSION }}-${{ hashFiles('source_sha256.txt', 'toolchain/toolchain.lock', 'scripts/build-msys2.sh', 'scripts/build-msys2.ps1', 'scripts/msys2-env.ps1', 'app.manifest', 'assets/**', 'README.md', 'README.zh_CN.md', 'start.bat') }}
+
+      # The cache holds a SHA-256 list of what it stored. Anything missing,
+      # extra or different means the cache is damaged: throw it away and build.
+      - name: Check the restored Redis build
+        id: reuse
+        run: |
+          $reuse = $false
+          if ('${{ steps.redis-cache.outputs.cache-hit }}' -eq 'true') {
+            $reuse = $true
+            $listed = @{}
+            foreach ($line in Get-Content redis-build-cache.sha256) {
+              $hash, $path = $line -split '  ', 2
+              $listed[$path] = $hash
+              if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+                  (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLower() -ne $hash) {
+                Write-Warning "Cached file missing or changed: $path"; $reuse = $false
+              }
+            }
+            $present = @("$env:REDIS_DIST-msys2.zip") + (Get-ChildItem "$env:REDIS_DIST-msys2" -Recurse -File |
+              ForEach-Object { (Resolve-Path -Relative $_.FullName).Substring(2).Replace('\', '/') })
+            foreach ($path in $present) { if (-not $listed.ContainsKey($path)) { Write-Warning "Unlisted cached file: $path"; $reuse = $false } }
+            if ($listed.Count -lt 2) { $reuse = $false }
+            if (-not $reuse) {
+              Write-Warning 'Damaged Redis build cache: building from scratch'
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:REDIS_DIST-msys2", "$env:REDIS_DIST-msys2.zip", redis-build-cache.sha256, redis-build-cache.origin
+            }
+          }
+          if ($reuse) {
+            Write-Output "Reusing the Redis binaries built by $(Get-Content redis-build-cache.origin)"
+            "Redis binaries reused from $(Get-Content redis-build-cache.origin) (same inputs, checked by SHA-256)." >> $env:GITHUB_STEP_SUMMARY
+          }
+          "reuse=$($reuse.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
       # The MSYS2 installer and every package come from toolchain/toolchain.lock,
       # checked by SHA-256, and the result must match the lock exactly. Local
       # builds (scripts/build-local.ps1) run the same two scripts.
       - name: Build Redis in the pinned MSYS2 environment
+        if: ${{ steps.reuse.outputs.reuse != 'true' }}
         run: |
           ./scripts/build-msys2.ps1 -Root "$env:RUNNER_TEMP\msys64" -Cache "$env:RUNNER_TEMP\toolchain-cache" `
             -Version $env:RELEASE_VERSION -Tarball "redis-$env:RELEASE_VERSION.tar.gz" -WorkDir . -PublishDir publish
+
+      # Same layout as build-msys2.sh makes: the Redis package plus the
+      # RedisService.exe published in this run.
+      - name: Package the reused Redis build with this run's RedisService.exe
+        if: ${{ steps.reuse.outputs.reuse == 'true' }}
+        run: |
+          $service = "$env:REDIS_DIST-msys2-with-Service"
+          Copy-Item -Recurse "$env:REDIS_DIST-msys2" $service
+          Copy-Item publish\* $service
+          Compress-Archive -Path $service -DestinationPath "$service.zip"
+
+      # Only after a full build: the list of what is stored, and where it came from.
+      - name: Record the Redis build for reuse
+        if: ${{ env.USE_CACHE == 'true' && steps.reuse.outputs.reuse != 'true' }}
+        run: |
+          $files = @("$env:REDIS_DIST-msys2.zip") + (Get-ChildItem "$env:REDIS_DIST-msys2" -Recurse -File |
+            ForEach-Object { (Resolve-Path -Relative $_.FullName).Substring(2).Replace('\', '/') }) | Sort-Object
+          $lines = $files | ForEach-Object { "$((Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLower())  $_" }
+          [IO.File]::WriteAllText("$pwd\redis-build-cache.sha256", ($lines -join "`n") + "`n")
+          [IO.File]::WriteAllText("$pwd\redis-build-cache.origin", "run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} at commit ${{ github.sha }}")
 
       - name: Set up the pinned Python
         run: |
@@ -213,6 +300,26 @@ jobs:
             SHA256SUMS
             sections.txt
 
+      # Saved at the end, so only a build that passed every test is reused.
+      - name: Save the Redis build for reuse
+        if: ${{ env.USE_CACHE == 'true' && steps.reuse.outputs.reuse != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ${{ env.REDIS_DIST }}-msys2
+            ${{ env.REDIS_DIST }}-msys2.zip
+            redis-build-cache.sha256
+            redis-build-cache.origin
+          key: ${{ steps.redis-cache.outputs.cache-primary-key }}
+
+      # Only after a full build, so the saved downloads include every package.
+      - name: Save toolchain downloads
+        if: ${{ env.USE_CACHE == 'true' && steps.toolchain-cache.outputs.cache-hit != 'true' && steps.reuse.outputs.reuse != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}\toolchain-cache
+          key: ${{ steps.toolchain-cache.outputs.cache-primary-key }}
+
   # GitHub build provenance for every file in SHA256SUMS (both zips and every
   # exe and dll in them): proves each was built by this repository's workflow
   # from a given commit. Check with `gh attestation verify <file> --repo <owner>/<repo>`.
@@ -271,6 +378,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Same downloads cache as build-msys2, same SHA-256 checks; never for a release.
+      - name: Restore toolchain downloads
+        if: ${{ !inputs.publish_release }}
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}\toolchain-cache
+          key: toolchain-downloads-${{ hashFiles('toolchain/toolchain.lock') }}
 
       - name: Download MSYS2 build
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
