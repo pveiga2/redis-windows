@@ -1,23 +1,16 @@
 name: PR Build
 
-# Builds and tests the MSYS2 build on every pull request, without publishing
-# a release. Redis's own (long) test suite runs separately: see test-suite.yml.
+# Builds and tests the MSYS2 build without publishing a release, when started
+# by hand (Actions > PR Build > Run workflow). It doesn't run on pull requests:
+# development builds and tests run locally (scripts/build-local.ps1 -Test), to
+# spare GitHub's free runners. Releases (manual-redis.yml, cron-redis.yml) run
+# the full build and every test. Redis's own (long) test suite: test-suite.yml.
 on:
-  pull_request:
-    branches: [main]
-    # Skip pull requests that only change documentation. tools/ is listed
-    # again because tools/config-guide/*.md feed the configuration guide.
-    paths:
-      - '**'
-      - '!**.md'
-      - '!docs/**'
-      - '!LICENSE'
-      - 'tools/**'
   workflow_dispatch:
 
-# A new commit on a pull request cancels the run for the previous commit.
+# A new run for the same branch cancels the one still going.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

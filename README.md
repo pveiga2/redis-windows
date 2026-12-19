@@ -434,7 +434,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12
 # -CompareRelease  compare with the published release, section by section
 # -Guide           also make the configuration guide
 # -NoService       skip RedisService.exe (when the .NET SDK from global.json isn't installed)
+# -Test            run the release build's tests that install nothing (SET/GET, 2,000 clients; 127.0.0.1 only)
+# -ServiceTests    also the Windows service tests (elevated PowerShell; installs and removes temporary
+#                  RedisCi* services, and registers the Event Log source "Redis", which stays)
 ```
+
+GitHub Actions only runs when started by hand: pull requests don't build there. Test changes locally with `-Test` (and `-ServiceTests` where installing a service is allowed). The release workflow builds and tests everything again on GitHub before it publishes.
 
 Needs only Windows PowerShell and, for `RedisService.exe`, the .NET SDK version in `global.json`. Where things end up (`<workspace>` is the checkout's parent folder):
 
@@ -445,6 +450,7 @@ Needs only Windows PowerShell and, for `RedisService.exe`, the .NET SDK version 
 | `<workspace>\work\build-<version>\*.zip` | Both folders zipped, laid out like the release zips |
 | `<workspace>\work\build-<version>\SHA256SUMS`, `sections.txt`, `toolchain-report.txt` | Hashes, per-section hashes, and every package version used |
 | `<workspace>\work\build-<version>\guide\out\config\` | Configuration guide (with `-Guide`) |
+| `<workspace>\work\build-<version>\test-results.txt`, `test-tmp\` | Test results and the tests' working files (with `-Test`) |
 | `<workspace>\toolchain\` | The pinned MSYS2 (one folder per lock) and Python |
 | `<workspace>\_cache\`, `<workspace>\_downloads\` | Downloaded packages, source tarballs and release zips |
 

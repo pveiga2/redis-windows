@@ -17,6 +17,17 @@
       container; see scripts/config-guide-linux.sh).
     - with -CompareRelease: downloads the published release zip and compares
       every exe and dll section by section (scripts/compare-builds.py).
+    - with -Test: the release workflow's tests that need nothing installed:
+      SET/GET and 2,000 concurrent clients, with redis-server on 127.0.0.1 only.
+    - with -ServiceTests (implies -Test; run from an elevated PowerShell): the
+      release workflow's Windows service tests (service account, shutdown save,
+      crash restart, WinSW parity, BGSAVE). They install temporary services
+      named RedisCi* and remove them at the end. Install also registers the
+      Event Log source "Redis" (Application log), which stays registered.
+      Only run this where installing a service is allowed.
+
+  Pull requests don't run on GitHub: run -Test (and -ServiceTests where
+  allowed) before merging. GitHub runs everything again for a release.
 
   Everything is kept under -Workspace (default: the folder that holds this
   checkout). Output, in <workspace>\work\build-<version>\:
@@ -33,6 +44,8 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12.2 -CompareRelease
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Test
 #>
 param(
     [string]$Version = '',
@@ -42,6 +55,8 @@ param(
     # Skip RedisService.exe (and so the with-Service package), e.g. when the
     # .NET SDK from global.json isn't installed.
     [switch]$NoService,
+    [switch]$Test,
+    [switch]$ServiceTests,
     [string]$Repo = 'pveiga2/redis-windows'
 )
 
@@ -52,6 +67,14 @@ $ProgressPreference = 'SilentlyContinue'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $Version) { $Version = (Get-Content (Join-Path $repoRoot '.github\redis_latest_version.txt') -Raw).Trim() }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid Redis version '$Version'" }
+if ($ServiceTests) {
+    $Test = $true
+    if ($NoService) { throw '-ServiceTests needs RedisService.exe; drop -NoService' }
+    $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw '-ServiceTests installs temporary Windows services: run it from an elevated PowerShell'
+    }
+}
 if (-not $Workspace) { $Workspace = Split-Path -Parent $repoRoot }
 $Workspace = [IO.Path]::GetFullPath($Workspace)
 
@@ -144,7 +167,74 @@ Write-Host ''
 Write-Host "Executables: $(Join-Path $work $package)"
 Write-Host "Zips, SHA256SUMS, sections.txt, toolchain-report.txt: $work"
 
-# 5. Configuration guide.
+# 5. The release workflow's tests (.github/workflows/build-redis.yml, build-msys2 job).
+if ($Test) {
+    $exeDir = Join-Path $work $package
+    $tests = @()
+    function Invoke-Test([string]$name, [scriptblock]$block) {
+        Write-Host ''
+        Write-Host "== Test: $name"
+        $started = Get-Date
+        try { & $block; $script:tests += "PASS  $name ($([int]((Get-Date) - $started).TotalSeconds) s)" }
+        catch { $script:tests += "FAIL  ${name}: $($_.Exception.Message)"; Write-Warning "$name failed: $($_.Exception.Message)" }
+    }
+
+    Invoke-Test 'redis-server --version' {
+        $info = & (Join-Path $exeDir 'redis-server.exe') --version
+        Write-Host $info
+        if ($info -notmatch [regex]::Escape($Version)) { throw "expected $Version, got $info" }
+    }
+
+    Invoke-Test 'SET/GET' {
+        $port = 26380
+        $data = Join-Path $work 'test-tmp\setget'
+        New-Item -ItemType Directory -Force -Path $data | Out-Null
+        $server = Start-Process -PassThru -NoNewWindow -WorkingDirectory $data -FilePath (Join-Path $exeDir 'redis-server.exe') `
+            -ArgumentList @('--bind', '127.0.0.1', '--port', $port, '--save', '""')
+        try {
+            Start-Sleep -Seconds 2
+            $cli = Join-Path $exeDir 'redis-cli.exe'
+            $null = & $cli -h 127.0.0.1 -p $port SET test_key test_value
+            if ($LASTEXITCODE -ne 0) { throw 'SET failed' }
+            $value = & $cli -h 127.0.0.1 -p $port GET test_key
+            if ($value -ne 'test_value') { throw "GET returned '$value'" }
+        } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+    }
+
+    Invoke-Test '2,000 concurrent clients' {
+        # Its temporary folder goes under the workspace, not %TEMP%.
+        $savedTemp, $savedTmp = $env:TEMP, $env:TMP
+        $env:TEMP = $env:TMP = Join-Path $work 'test-tmp'
+        New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+        try {
+            $ErrorActionPreference = 'Continue'
+            & $python -I (Join-Path $repoRoot '.github\scripts\test-many-clients.py') $exeDir 2000 2>&1 | ForEach-Object { "$_" }
+            $ErrorActionPreference = 'Stop'
+            if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+        } finally { $env:TEMP, $env:TMP = $savedTemp, $savedTmp }
+    }
+
+    if ($ServiceTests) {
+        # The service tests keep their files under RUNNER_TEMP on GitHub; here,
+        # under the workspace.
+        $env:RUNNER_TEMP = Join-Path $work 'test-tmp'
+        New-Item -ItemType Directory -Force -Path $env:RUNNER_TEMP | Out-Null
+        try {
+            foreach ($serviceTest in 'test-service-shutdown.ps1', 'test-service-winsw-parity.ps1', 'test-service-bgsave.ps1') {
+                Invoke-Test $serviceTest { & (Join-Path $repoRoot ".github\scripts\$serviceTest") -Dist $exeDir }
+            }
+        } finally { Remove-Item Env:RUNNER_TEMP -ErrorAction SilentlyContinue }
+    }
+
+    Write-Host ''
+    Write-Host '== Test results'
+    $tests | ForEach-Object { Write-Host "  $_" }
+    [IO.File]::WriteAllLines((Join-Path $work 'test-results.txt'), [string[]]$tests)
+    if (-not $ServiceTests) { Write-Host '  (service tests not run: add -ServiceTests in an elevated PowerShell where installing a service is allowed)' }
+    if ($tests -match '^FAIL') { throw "$(@($tests -match '^FAIL').Count) test(s) failed; see above and $work\test-results.txt" }
+}
+
+# 6. Configuration guide.
 if ($Guide) {
     $guideDir = Join-Path $work 'guide'
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -LiteralPath $guideDir
@@ -161,7 +251,7 @@ if ($Guide) {
     Write-Host "Guide in $guideDir\out\config"
 }
 
-# 6. Compare with the published release.
+# 7. Compare with the published release.
 if ($CompareRelease) {
     $releaseDir = Join-Path $downloads "release-$Version"
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null

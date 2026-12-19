@@ -1,9 +1,11 @@
 name: Cron Build Redis
 
+# Checks for a new upstream Redis release and, if there is one, records it in
+# .github/redis_latest_version.txt and builds and publishes it. Started by hand
+# only (Actions > Cron Build Redis > Run workflow): no schedule, to spare
+# GitHub's free runners. Name kept so links to earlier runs still work.
 on:
-  schedule:
-    - cron: '0 1 * * *'  # Runs daily at 01:00 UTC
-  workflow_dispatch:  # Also allow manual runs
+  workflow_dispatch:
 
 permissions:
   contents: write  # push the version file and publish releases
