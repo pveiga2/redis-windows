@@ -58,7 +58,10 @@ internal sealed class ConfigEditorForm : Form
     private readonly RadioButton _saveCustom = new() { Text = "Change log only (custom setting, kept as it is)", AutoSize = true };
     private readonly Label _snapshotHelp = Help("");
 
-    // Clients and logs
+    // General
+    private readonly NumericUpDown _databases = new() { Minimum = 1, Maximum = 10000, Width = Theme.S(90) };
+    private readonly Label _databasesHelp = Help("");
+    private readonly List<int>? _usedDatabases;
     private readonly NumericUpDown _maxClients = new() { Minimum = 1, Maximum = 100000, Width = Theme.S(90) };
     private readonly ComboBox _logLevel = new() { DropDownStyle = ComboBoxStyle.DropDownList };
 
@@ -72,8 +75,10 @@ internal sealed class ConfigEditorForm : Form
     /// <summary>Set when the user confirmed the review: what to write and how.</summary>
     public SavePlan? Plan { get; private set; }
 
-    public ConfigEditorForm(RedisServiceInfo service, IReadOnlyList<RedisServiceInfo> allServices, HashSet<int> listeningPorts)
+    /// <param name="usedDatabases">The database numbers that hold keys now, or null if Redis couldn't be asked.</param>
+    public ConfigEditorForm(RedisServiceInfo service, IReadOnlyList<RedisServiceInfo> allServices, HashSet<int> listeningPorts, List<int>? usedDatabases)
     {
+        _usedDatabases = usedDatabases;
         _service = service;
         _otherServices = allServices.Where(s => !s.Name.Equals(service.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         _listeningPorts = listeningPorts;
@@ -262,7 +267,7 @@ internal sealed class ConfigEditorForm : Form
         _tabs.TabPages.Add(BuildPassword());
         _tabs.TabPages.Add(BuildMemory());
         _tabs.TabPages.Add(BuildSaving());
-        _tabs.TabPages.Add(BuildClientsAndLogs());
+        _tabs.TabPages.Add(BuildGeneral());
 
         // Messages and buttons at the bottom.
         var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
@@ -423,9 +428,13 @@ internal sealed class ConfigEditorForm : Form
         return page.Tab;
     }
 
-    private TabPage BuildClientsAndLogs()
+    private TabPage BuildGeneral()
     {
-        var page = new Page("Clients and logs");
+        var page = new Page("General");
+        page.Heading("Databases");
+        page.Field("Number of databases", _databases);
+        page.HelpText(_databasesHelp);
+
         page.Heading("Connections at the same time");
         page.Field("At most", WithUnit(_maxClients, "clients"));
         page.HelpText($"This Windows build serves about 2,040 connections at once, so the limit here is {RedisSettings.MaxClientsLimit:N0}. A website usually needs far fewer.");
@@ -553,6 +562,7 @@ internal sealed class ConfigEditorForm : Form
             _saveBoth.Checked = s.Persistence == Persistence.SnapshotsAndLog;
             _saveCustom.Checked = s.Persistence == Persistence.LogOnly;
 
+            _databases.Value = Clamp(s.Databases, _databases);
             _maxClients.Value = Clamp(s.MaxClients, _maxClients);
             if (!_logLevelValues.Contains(s.LogLevel))
                 _logLevelValues = [.. _logLevelValues, s.LogLevel];
@@ -611,6 +621,7 @@ internal sealed class ConfigEditorForm : Form
         if (s.Persistence == Persistence.LogOnly)
             s.SaveRules = [.. _original.SaveRules];
 
+        s.Databases = (int)_databases.Value;
         s.MaxClients = (int)_maxClients.Value;
         s.LogLevel = _logLevelValues[Math.Max(0, _logLevel.SelectedIndex)];
         return s;
@@ -635,7 +646,7 @@ internal sealed class ConfigEditorForm : Form
             if (IsHandleCreated)
                 BeginInvoke(new Action(Changed));
         };
-        foreach (var box in new[] { _port, _timeout, _memory, _maxClients })
+        foreach (var box in new[] { _port, _timeout, _memory, _databases, _maxClients })
         {
             box.ValueChanged += (_, _) => Changed();
             box.TextChanged += (_, _) => Changed();
@@ -776,7 +787,15 @@ internal sealed class ConfigEditorForm : Form
         if (s.Persistence == Persistence.None && _original.Persistence != Persistence.None)
             warnings.Add("Redis will not save any data: after every restart it starts empty, and users are logged out if sessions are stored in it.");
 
-        // Clients and logs
+        // General
+        _databasesHelp.Text = DatabasesHelp(s.Databases);
+        var highestUsed = _usedDatabases is { Count: > 0 } ? _usedDatabases.Max() : -1;
+        if (highestUsed >= s.Databases)
+            errors.Add($"Databases: database {highestUsed} holds data now, so Redis needs at least {highestUsed + 1}. With fewer, Redis would refuse to start, because its saved data uses that number.");
+        else if (s.Databases < _original.Databases && _usedDatabases == null)
+            warnings.Add($"Redis isn't answering now, so Redis Manager can't check which databases hold data. If saved data uses database {s.Databases} or higher, Redis won't start, and the previous settings are put back.");
+        if (s.Databases < _original.Databases && errors.Count == 0)
+            warnings.Add($"Apps must only use databases 0 to {s.Databases - 1} (in Laravel: REDIS_DB and REDIS_CACHE_DB in .env). A higher number gives them an error.");
         if (s.MaxClients > RedisSettings.MaxClientsLimit)
             errors.Add($"Clients: at most {RedisSettings.MaxClientsLimit:N0} on Windows (this build serves about 2,040 connections at once).");
 
@@ -858,9 +877,22 @@ internal sealed class ConfigEditorForm : Form
         Add("Memory limit", RedisSettings.DescribeMemory(before.MaxMemoryBytes), RedisSettings.DescribeMemory(after.MaxMemoryBytes));
         Add("When the limit is reached", RedisSettings.DescribePolicy(before.Policy), RedisSettings.DescribePolicy(after.Policy));
         Add("Saving data", RedisSettings.DescribePersistence(before), RedisSettings.DescribePersistence(after));
+        Add("Number of databases", before.Databases.ToString(CultureInfo.InvariantCulture), after.Databases.ToString(CultureInfo.InvariantCulture));
         Add("Clients at most", before.MaxClients.ToString("N0", CultureInfo.InvariantCulture), after.MaxClients.ToString("N0", CultureInfo.InvariantCulture));
         Add("Log detail", RedisSettings.DescribeLogLevel(before.LogLevel), RedisSettings.DescribeLogLevel(after.LogLevel));
         return list;
+    }
+
+    private string DatabasesHelp(int count)
+    {
+        var text = $"Redis keeps separate numbered databases, 0 to {count - 1}; programs choose one by its number (in Laravel: REDIS_DB, default 0, and REDIS_CACHE_DB, default 1). Redis's default is 16. Changes apply after a restart.";
+        if (_usedDatabases == null)
+            return text + " Redis isn't answering now, so which databases hold data is unknown.";
+        if (_usedDatabases.Count == 0)
+            return text + " No database holds data right now.";
+        var list = _usedDatabases.Select(d => d.ToString(CultureInfo.InvariantCulture)).ToList();
+        var names = list.Count == 1 ? list[0] : string.Join(", ", list.Take(list.Count - 1)) + " and " + list[list.Count - 1];
+        return text + $" Holding data now: database{(list.Count == 1 ? "" : "s")} {names}.";
     }
 
     private static string DescribeTimeout(int seconds) => seconds == 0 ? "never" : $"{seconds} s";

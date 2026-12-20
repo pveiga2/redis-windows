@@ -82,6 +82,8 @@ internal sealed class RedisSettings
     public List<SaveRule> SaveRules { get; set; } = [];
 
     public int MaxClients { get; set; } = 10000;
+    /// <summary>How many numbered databases (0 to n-1) Redis offers; Redis's default is 16.</summary>
+    public int Databases { get; set; } = 16;
     public string LogLevel { get; set; } = "notice";
     /// <summary>The "logfile" value; empty = standard output (RedisService's log files).</summary>
     public string LogFile { get; set; } = "";
@@ -130,6 +132,7 @@ internal sealed class RedisSettings
             ? (aof ? Persistence.LogOnly : Persistence.None)
             : (aof ? Persistence.SnapshotsAndLog : Persistence.Snapshots);
 
+        settings.Databases = int.TryParse(Value(file, "databases"), NumberStyles.None, CultureInfo.InvariantCulture, out var databases) && databases > 0 ? databases : 16;
         settings.MaxClients = int.TryParse(Value(file, "maxclients"), NumberStyles.None, CultureInfo.InvariantCulture, out var clients) ? clients : 10000;
         settings.LogLevel = Value(file, "loglevel")?.ToLowerInvariant() ?? "notice";
         settings.LogFile = Value(file, "logfile") ?? "";
@@ -261,6 +264,8 @@ internal sealed class RedisSettings
             }
         }
 
+        if (Databases != original.Databases)
+            file.Set("databases", Databases.ToString(CultureInfo.InvariantCulture));
         if (MaxClients != original.MaxClients)
             file.Set("maxclients", MaxClients.ToString(CultureInfo.InvariantCulture));
         if (LogLevel != original.LogLevel)
