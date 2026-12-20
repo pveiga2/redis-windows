@@ -1,12 +1,19 @@
 name: Manual Build Redis
 
+# The release button: builds, tests and (with "Publish" ticked) releases the
+# Redis version typed in (Actions > Manual Build Redis > Run workflow). The
+# build itself is in build-redis.yml, which this only starts.
+#
+# The version box's default is the version this fork currently ships. Change it
+# together with .github/redis_latest_version.txt when moving to a new Redis
+# version (GitHub can't read a default from a file).
 on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Redis Version'
+        description: 'Redis version (e.g. 8.12.2)'
         required: true
-        default: "7.0.14"
+        default: "8.12.2"
         type: string
       make_latest:
         description: 'Mark as Latest Release'
@@ -21,6 +28,11 @@ on:
         default: false
         type: boolean
 
+# One release run at a time: a second one waits instead of racing the first
+# for the tag and the push to main.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write      # publish releases
