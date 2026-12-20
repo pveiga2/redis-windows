@@ -411,7 +411,9 @@ jobs:
           }
           "`n## SHA-256 hashes`n" | Out-File -Append -FilePath release_body.txt
           Get-Content -Path redis-msys2-builds/hashes-msys2.txt | Out-File -Append -FilePath release_body.txt
-          "`nBuilt by workflow run https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" | Out-File -Append -FilePath release_body.txt
+          # Run logs can be deleted later (and were once, in a cleanup), so name
+          # the commit too and point to the provenance check, which stays valid.
+          "`nBuilt from commit ``${{ github.sha }}`` by workflow run https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}. The run's log can be deleted later; the build provenance check below stays valid." | Out-File -Append -FilePath release_body.txt
           @(
             ''
             '## Verifying this release'
