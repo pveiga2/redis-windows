@@ -59,6 +59,13 @@ internal sealed class RedisServiceInfo
     /// <summary>Seconds Redis gets to save and exit on stop (RedisService --shutdown-timeout).</summary>
     public int? ShutdownTimeoutSeconds { get; set; }
 
+    /// <summary>The port is set on the service's command line (--port), which overrides redis.conf.</summary>
+    public bool PortOnCommandLine { get; set; }
+    /// <summary>The data folder is set on the service's command line (--dir), which overrides redis.conf.</summary>
+    public bool DirOnCommandLine { get; set; }
+    /// <summary>--loglevel on the service's command line (overrides redis.conf), or null.</summary>
+    public string? LogLevelOnCommandLine { get; set; }
+
     public Health Health { get; set; } = Health.NotChecked;
     /// <summary>Why some details could not be read, or null.</summary>
     public string? Problem { get; set; }

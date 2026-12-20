@@ -178,6 +178,9 @@ internal static class ServiceScanner
 
         var portOverride = int.TryParse(Option(options, "--port"), out var port) ? port : (int?)null;
         var dirOverride = Option(options, "--dir");
+        info.PortOnCommandLine = portOverride != null;
+        info.DirOnCommandLine = dirOverride != null;
+        info.LogLevelOnCommandLine = Option(options, "--loglevel");
 
         if (info.ConfigFile != null)
         {
