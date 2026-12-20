@@ -31,7 +31,7 @@ internal sealed class MainForm : Form
     private readonly ToolStripStatusLabel _refreshed = new() { ForeColor = Theme.MutedText };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = RefreshIntervalMs };
 
-    private ToolStripButton _startButton = null!, _stopButton = null!, _restartButton = null!, _addButton = null!, _removeButton = null!;
+    private ToolStripButton _startButton = null!, _stopButton = null!, _restartButton = null!, _addButton = null!, _removeButton = null!, _settingsButton = null!;
     private ToolStripDropDownButton _openButton = null!, _startTypeButton = null!;
     private readonly ContextMenuStrip _contextMenu = new();
 
@@ -119,6 +119,8 @@ internal sealed class MainForm : Form
         _addButton = Button("Add...", Theme.GlyphAdd, Theme.IconColor, "Add a new Redis service (Ctrl+N)", AddService);
         _removeButton = Button("Remove...", Theme.GlyphRemove, Theme.IconColor, "Remove the selected service from Windows; keeps its files (Del)", RemoveSelected);
 
+        _settingsButton = Button("Settings...", Theme.GlyphEdit, Theme.IconColor, "Change the selected service's Redis settings: memory, password, saving data... (Ctrl+E)", EditSettings);
+
         _openButton = new ToolStripDropDownButton("Open", Theme.Glyph(Theme.GlyphFolder, Theme.IconColor)) { ToolTipText = "Open a file or folder of the selected service" };
         FillOpenMenu(_openButton.DropDownItems);
 
@@ -145,7 +147,7 @@ internal sealed class MainForm : Form
         [
             _startButton, _stopButton, _restartButton, new ToolStripSeparator(),
             _addButton, _removeButton, new ToolStripSeparator(),
-            _openButton, _startTypeButton, about, refresh
+            _settingsButton, _openButton, _startTypeButton, about, refresh
         ]);
 
         // The same actions on right-click.
@@ -154,6 +156,7 @@ internal sealed class MainForm : Form
         _contextMenu.Items.Add(MenuItem("Stop", Theme.GlyphStop, Theme.Failed, StopSelected, _stopButton));
         _contextMenu.Items.Add(MenuItem("Restart", Theme.GlyphRestart, Theme.IconColor, RestartSelected, _restartButton));
         _contextMenu.Items.Add(new ToolStripSeparator());
+        _contextMenu.Items.Add(MenuItem("Settings...", Theme.GlyphEdit, Theme.IconColor, EditSettings, _settingsButton));
         var openMenu = new ToolStripMenuItem("Open", Theme.Glyph(Theme.GlyphFolder, Theme.IconColor));
         FillOpenMenu(openMenu.DropDownItems);
         _contextMenu.Items.Add(openMenu);
@@ -478,6 +481,10 @@ internal sealed class MainForm : Form
         _restartButton.Enabled = canChange && service!.IsRunning;
         _removeButton.Enabled = canChange;
         _startTypeButton.Enabled = canChange;
+        _settingsButton.Enabled = canChange && service!.ConfigFileExists;
+        _settingsButton.ToolTipText = service != null && !service.ConfigFileExists
+            ? "The config file of this service was not found, so its settings can't be shown"
+            : "Change the selected service's Redis settings: memory, password, saving data... (Ctrl+E)";
         _addButton.Enabled = _isAdmin;
         _openButton.Enabled = service != null;
 
@@ -699,6 +706,7 @@ internal sealed class MainForm : Form
             "Stop" => "Stopping...",
             "Restart" => "Restarting...",
             "Remove" => "Removing...",
+            "Settings" => "Saving settings...",
             _ => title + "..."
         };
         ShowServices();
@@ -834,6 +842,39 @@ internal sealed class MainForm : Form
         }
     }
 
+    /// <summary>
+    /// Opens the settings window; if the user saves, writes redis.conf (and
+    /// restarts) in the background like the other operations.
+    /// </summary>
+    private async void EditSettings()
+    {
+        var service = Selected;
+        if (!_isAdmin || service == null || _busy.ContainsKey(service.Name) || service.ConfigFile == null)
+            return;
+
+        SavePlan? plan;
+        try
+        {
+            var listening = await Task.Run(ServiceSetup.ListeningPorts);
+            // Which databases hold data, so the editor can stop a too-low "databases".
+            var usedDatabases = service.IsRunning && service.Port is int port
+                ? await Task.Run(() => RedisProbe.UsedDatabases(service.Host, port, service.Password, TimeSpan.FromSeconds(1)))
+                : null;
+            using var editor = new ConfigEditorForm(service, _services, listening, usedDatabases);
+            if (editor.ShowDialog(this) != DialogResult.OK || editor.Plan == null)
+                return;
+            plan = editor.Plan;
+        }
+        catch (Exception ex)
+        {
+            if (CanShowDialogs)
+                ResultDialog.ShowFailure(this, $"Settings: {service.Name}", ex);
+            return;
+        }
+
+        await Run(service, "Settings", (s, progress) => ConfigSaver.Apply(plan, progress), showSuccessDialog: true);
+    }
+
     private async void SetStartMode(StartMode mode)
     {
         var service = Selected;
@@ -962,6 +1003,9 @@ internal sealed class MainForm : Form
                 RefreshServices();
                 if (_tabs.SelectedIndex == 1)
                     LoadEventsIfShown(force: true);
+                return true;
+            case Keys.Control | Keys.E when _settingsButton.Enabled:
+                EditSettings();
                 return true;
             case Keys.Control | Keys.N when _addButton.Enabled:
                 AddService();

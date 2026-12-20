@@ -16,6 +16,7 @@ internal static class NativeMethods
     public const uint SERVICE_AUTO_START = 2;
     public const uint SERVICE_DEMAND_START = 3;
     public const uint SERVICE_DISABLED = 4;
+    public const int SERVICE_CONFIG_DESCRIPTION = 1;
     public const int SERVICE_CONFIG_DELAYED_AUTO_START_INFO = 3;
     public const int SC_STATUS_PROCESS_INFO = 0;
 
@@ -40,6 +41,26 @@ internal static class NativeMethods
     public struct SERVICE_DELAYED_AUTO_START_INFO
     {
         public int fDelayedAutostart;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct SERVICE_DESCRIPTION
+    {
+        public string? lpDescription;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public sealed class MEMORYSTATUSEX
+    {
+        public uint dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>();
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
     }
 
     public sealed class SafeServiceHandle : SafeHandleZeroOrMinusOneIsInvalid
@@ -73,6 +94,29 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ChangeServiceConfig2(SafeServiceHandle service, int infoLevel,
         ref SERVICE_DELAYED_AUTO_START_INFO info);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "ChangeServiceConfig2W")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool ChangeServiceConfig2(SafeServiceHandle service, int infoLevel,
+        ref SERVICE_DESCRIPTION info);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX buffer);
+
+    /// <summary>The PC's physical memory in bytes, or 0 if Windows doesn't say.</summary>
+    public static long TotalPhysicalMemory()
+    {
+        try
+        {
+            var status = new MEMORYSTATUSEX();
+            return GlobalMemoryStatusEx(status) ? (long)status.ullTotalPhys : 0;
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -24,7 +24,9 @@ internal sealed class Banner : TableLayoutPanel
         ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        _stripe = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        // Small on purpose: a Panel is 100 px high by default, and the
+        // auto-sized row would take that height instead of the text's.
+        _stripe = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, Size = new Size(Theme.S(4), 1) };
         _label = new Label
         {
             AutoSize = true,
