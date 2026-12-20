@@ -42,10 +42,16 @@ jobs:
         id: setup
         env:
           RELEASE_VERSION_INPUT: ${{ inputs.release_version }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
         run: |
           # Passed through env, not inlined, so the input can't inject script.
           $version = $env:RELEASE_VERSION_INPUT
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid Redis version '$version'" }
+          # A release is tagged on main, so it must be built from main: stop
+          # here rather than after the build.
+          if ($env:PUBLISH_RELEASE -eq 'true' -and $env:GITHUB_REF -ne 'refs/heads/main') {
+            throw "Publish is only allowed for runs on main (this run is on $env:GITHUB_REF). Run it on main, or untick Publish for a test build."
+          }
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=$version"
           Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=Redis-$version-Windows-x64"
 
@@ -370,7 +376,15 @@ jobs:
           # version owns docs/config; a manual build of an older one gets the
           # guide as a release file only.
           git fetch --depth 1 origin main
-          git checkout -B guide-update origin/main
+          main=$(git rev-parse FETCH_HEAD)
+          # The tag must hold the code that was built. If main moved during the
+          # build, allow it only when the change is docs/config (the guide
+          # commit of an earlier attempt of this run); otherwise stop.
+          if [ "$main" != "$GITHUB_SHA" ] && ! git diff --quiet "$GITHUB_SHA" "$main" -- . ':(exclude)docs/config'; then
+            echo "::error::main changed while this run was building (built $GITHUB_SHA, main is now $main). Nothing was released; start a new run on main."
+            exit 1
+          fi
+          git checkout -B guide-update "$main"
           # Read the newest version from the checked-out file, not with
           # "git show rev:path" (see MSYS_NO_PATHCONV above).
           latest=$(tr -d '[:space:]' < .github/redis_latest_version.txt)
@@ -404,11 +418,11 @@ jobs:
             '- `RedisService.exe` (with-Service zip) runs Redis as a Windows service under a low-privilege account, saves on stop, restarts Redis after a crash.'
             '- `RedisManager.exe` (with-Service zip) lists the Redis services on a PC and starts, stops, adds and removes them in a window.'
             '- Self-contained: needs 64-bit Windows 10 or Windows Server 2016 or later and nothing else (no Visual C++ Redistributable, no .NET runtime, no MSYS2). The Redis programs use only the DLLs in the zip and Windows system DLLs; `RedisService.exe` has the .NET runtime built in; `RedisManager.exe` uses the .NET Framework 4.6.2 or later that is part of Windows.'
-            '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service, Event Log entries, and every exe's version details, DEP flag and manifest.'
+            '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service, Event Log entries, and every exe''s version details, DEP flag and manifest.'
             ''
             '## Known limits'
             ''
-            '- About 2,040 simultaneous client connections at most: past that the MSYS2 socket layer refuses new connections (the server keeps running). The zips' redis.conf and sentinel.conf set `maxclients 2000` (without it Redis lowers the default of 10000 to 3168 and logs a warning); keep any other config at 2000 or lower.'
+            '- About 2,040 simultaneous client connections at most: past that the MSYS2 socket layer refuses new connections (the server keeps running). The zips'' redis.conf and sentinel.conf set `maxclients 2000` (without it Redis lowers the default of 10000 to 3168 and logs a warning); keep any other config at 2000 or lower.'
             '- Latency grows with the number of open connections, because the event loop uses select() on MSYS2.'
             '- No Redis 8 modules (JSON, Search, time series, probabilistic types).'
           ) | Out-File -FilePath release_body.txt
@@ -460,4 +474,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           Compress-Archive -Path redis-config-guide/config -DestinationPath "${{ env.REDIS_DIST }}-config-guide.zip"
-          gh release upload "${{ env.RELEASE_VERSION }}" "${{ env.REDIS_DIST }}-config-guide.zip" --repo "${{ github.repository }}"
+          gh release upload "${{ env.RELEASE_VERSION }}" "${{ env.REDIS_DIST }}-config-guide.zip" --repo "${{ github.repository }}" --clobber
