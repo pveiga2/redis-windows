@@ -29,12 +29,15 @@ param(
     # Where the downloads, SHA256SUMS.sig and allowed_signers go. Default:
     # _downloads\signed-<tag> in the folder that holds this checkout (the
     # workspace build-local.ps1 uses), never inside the checkout itself.
-    [string]$OutDir = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "_downloads\signed-$Tag"),
+    [string]$OutDir = '',
     # Attach SHA256SUMS.sig to the release with the GitHub CLI (gh).
     [switch]$Upload
 )
 
 $ErrorActionPreference = 'Stop'
+# Set here, not as the param() default: Windows PowerShell 5.1 leaves
+# $PSScriptRoot empty in param() defaults when run with -File.
+if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "_downloads\signed-$Tag" }
 $ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is slow with it
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 

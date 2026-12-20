@@ -28,10 +28,13 @@
 param(
     [Parameter(Mandatory = $true)][string]$Root,
     [Parameter(Mandatory = $true)][string]$Cache,
-    [string]$Lock = (Join-Path $PSScriptRoot '..\toolchain\toolchain.lock')
+    [string]$Lock = ''
 )
 
 $ErrorActionPreference = 'Stop'
+# Set here, not as the param() default: Windows PowerShell 5.1 leaves
+# $PSScriptRoot empty in param() defaults when run with -File.
+if (-not $Lock) { $Lock = Join-Path $PSScriptRoot '..\toolchain\toolchain.lock' }
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is very slow with the progress bar
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
