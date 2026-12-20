@@ -404,11 +404,11 @@ jobs:
             '- `RedisService.exe` (with-Service zip) runs Redis as a Windows service under a low-privilege account, saves on stop, restarts Redis after a crash.'
             '- `RedisManager.exe` (with-Service zip) lists the Redis services on a PC and starts, stops, adds and removes them in a window.'
             '- Self-contained: needs 64-bit Windows 10 or Windows Server 2016 or later and nothing else (no Visual C++ Redistributable, no .NET runtime, no MSYS2). The Redis programs use only the DLLs in the zip and Windows system DLLs; `RedisService.exe` has the .NET runtime built in; `RedisManager.exe` uses the .NET Framework 4.6.2 or later that is part of Windows.'
-            '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service, Event Log entries, and every exe's version details, DEP flag and manifest.'
+            '- CI tests before publishing: SET/GET, 2,000 concurrent clients, service stop saves data, crash restart, delayed start and log files, BGSAVE and periodic saves under the service, Event Log entries, and every exe''s version details, DEP flag and manifest.'
             ''
             '## Known limits'
             ''
-            '- About 2,040 simultaneous client connections at most: past that the MSYS2 socket layer refuses new connections (the server keeps running). The zips' redis.conf and sentinel.conf set `maxclients 2000` (without it Redis lowers the default of 10000 to 3168 and logs a warning); keep any other config at 2000 or lower.'
+            '- About 2,040 simultaneous client connections at most: past that the MSYS2 socket layer refuses new connections (the server keeps running). The zips'' redis.conf and sentinel.conf set `maxclients 2000` (without it Redis lowers the default of 10000 to 3168 and logs a warning); keep any other config at 2000 or lower.'
             '- Latency grows with the number of open connections, because the event loop uses select() on MSYS2.'
             '- No Redis 8 modules (JSON, Search, time series, probabilistic types).'
           ) | Out-File -FilePath release_body.txt
