@@ -360,14 +360,20 @@ jobs:
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
           GUIDE_RESULT: ${{ needs.config-guide.result }}
+          # Git Bash on Windows rewrites arguments that look like Unix paths
+          # before calling git.exe ("origin/main:.github/x" became
+          # "origin\main;.github\x" and broke the 8.12.2 release run).
+          MSYS_NO_PATHCONV: "1"
         run: |
           # The tag is created on the commit printed here, so commit the guide
           # first and the tag carries the guide for its version. Only the newest
           # version owns docs/config; a manual build of an older one gets the
           # guide as a release file only.
           git fetch --depth 1 origin main
-          latest=$(git show origin/main:.github/redis_latest_version.txt | tr -d '[:space:]')
           git checkout -B guide-update origin/main
+          # Read the newest version from the checked-out file, not with
+          # "git show rev:path" (see MSYS_NO_PATHCONV above).
+          latest=$(tr -d '[:space:]' < .github/redis_latest_version.txt)
           if [ "$GUIDE_RESULT" != "success" ]; then
             echo "::warning::No configuration guide for this release (config-guide job: $GUIDE_RESULT)"
           elif [ "$latest" = "$RELEASE_VERSION" ]; then
