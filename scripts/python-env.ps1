@@ -12,10 +12,13 @@
 param(
     [Parameter(Mandatory = $true)][string]$Dir,
     [Parameter(Mandatory = $true)][string]$Cache,
-    [string]$Lock = (Join-Path $PSScriptRoot '..\toolchain\toolchain.lock')
+    [string]$Lock = ''
 )
 
 $ErrorActionPreference = 'Stop'
+# Set here, not as the param() default: Windows PowerShell 5.1 leaves
+# $PSScriptRoot empty in param() defaults when run with -File.
+if (-not $Lock) { $Lock = Join-Path $PSScriptRoot '..\toolchain\toolchain.lock' }
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
