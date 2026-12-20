@@ -32,7 +32,7 @@ Part of the [Redis 8.12.2 configuration guide for Windows](README.md). Descripti
 
 | Check | Windows | Linux |
 |---|---|---|
-| Startup with the default | ✅ | ✅ |
+| Startup with the default | skipped: Not started with the default (every interface): test servers listen on 127.0.0.1 only. | skipped: Not started with the default (every interface): test servers listen on 127.0.0.1 only. |
 | Startup with `127.0.0.1 -::1` | ✅ | ✅ |
 | CONFIG SET `127.0.0.1 -::1` | ✅ | ✅ |
 

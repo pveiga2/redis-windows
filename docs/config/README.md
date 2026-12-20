@@ -105,8 +105,8 @@ Details from the Windows run:
 
 - BGSAVE, AOF rewrite, reload: BGSAVE with 200,000 keys: ok (Background saving started) / AOF rewrite after CONFIG SET appendonly yes: ok / Restart loads the data back (200,001 keys from AOF+RDB preamble): ok
 - `maxclients 10000`: You requested maxclients of 10000 requiring at least 10032 max file descriptors. / Server can't set maximum open files to 10032 because of OS error: Operation not permitted. / Current maximum open files is 3200. maxclients has been reduced to 3168 to compensate for low ulimit. If you need higher maxclients increase 'ulimit -n'. / CONFIG SET maxclients 10000: ERR CONFIG SET failed (possibly related to argument 'maxclients') - The operating system is not able to handle the specified number of clients, try with 3168 / CONFIG SET maxclients 100, then back to 3168: OK / OK
-- Many clients at once (up to 3000): Accepting client connection: accept: No buffer space available / PING round trip (median of 20) with N connections open: 1: 0.10 ms, 100: 0.33 ms, 500: 1.38 ms, 1000: 2.48 ms, 1500: 3.77 ms, 2000: 5.84 ms / Opening the connections took 125 s
-- Unix socket: redis-cli -s redis.sock PING: PONG / Native (non-MSYS2) client on the socket file: failed: No connection could be made because the target machine actively refused it
+- Many clients at once (up to 3000): Accepting client connection: accept: No buffer space available / PING round trip (median of 20) with N connections open: 1: 0.16 ms, 100: 0.45 ms, 500: 1.49 ms, 1000: 3.06 ms, 1500: 4.68 ms, 2000: 6.42 ms / Opening the connections took 112 s
+- Unix socket: redis-cli -s redis.sock PING: PONG / Native (non-MSYS2) client on the socket file: failed: connect: WSAECONNREFUSED (connection refused)
 - Replication (same host): disk-based sync, 50,000 keys then a live write: ok / diskless sync, 50,000 keys then a live write: ok / diskless load, 50,000 keys then a live write: ok
 
 ### Path spellings on Windows
@@ -138,17 +138,6 @@ The release zips ship the upstream redis.conf with these changes:
 ```
 
 ```diff
-- loadmodule ./modules/redisbloom/redisbloom.so
-- loadmodule ./modules/redisearch/redisearch.so
-- loadmodule ./modules/redisjson/rejson.so
-- loadmodule ./modules/redistimeseries/redistimeseries.so
-+ # loadmodule ./modules/redisbloom/redisbloom.so
-+ # loadmodule ./modules/redisearch/redisearch.so
-+ # loadmodule ./modules/redisjson/rejson.so
-+ # loadmodule ./modules/redistimeseries/redistimeseries.so
-```
-
-```diff
 + #
 + # This Windows build: maxclients is set to 2000. Redis's default of 10000
 + # needs more files than the MSYS2 runtime lets a process open (about 3,200),
@@ -158,6 +147,17 @@ The release zips ship the upstream redis.conf with these changes:
 + # With 2000, a client past the limit gets Redis's 'max number of clients
 + # reached' error instead. Raise it only after testing that many connections.
 + maxclients 2000
+```
+
+```diff
+- loadmodule ./modules/redisbloom/redisbloom.so
+- loadmodule ./modules/redisearch/redisearch.so
+- loadmodule ./modules/redisjson/rejson.so
+- loadmodule ./modules/redistimeseries/redistimeseries.so
++ # loadmodule ./modules/redisbloom/redisbloom.so
++ # loadmodule ./modules/redisearch/redisearch.so
++ # loadmodule ./modules/redisjson/rejson.so
++ # loadmodule ./modules/redistimeseries/redistimeseries.so
 ```
 
 ## Running as a Windows service

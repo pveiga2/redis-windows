@@ -869,9 +869,7 @@
     "value_set": "127.0.0.1 -::1"
    },
    "startup_default": {
-    "ok": true,
-    "value": "* -::*",
-    "value_set": "* -::*"
+    "skipped": "Not started with the default (every interface): test servers listen on 127.0.0.1 only."
    },
    "startup_test": {
     "ok": true,
@@ -4731,7 +4729,7 @@
   },
   "connections": {
    "details": [
-    "PING round trip (median of 20) with N connections open: 1: 0.05 ms, 100: 0.05 ms, 500: 0.05 ms, 1000: 0.05 ms, 1500: 0.05 ms, 2000: 0.05 ms, 2500: 0.05 ms, 3000: 0.06 ms",
+    "PING round trip (median of 20) with N connections open: 1: 0.03 ms, 100: 0.02 ms, 500: 0.02 ms, 1000: 0.02 ms, 1500: 0.02 ms, 2000: 0.02 ms, 2500: 0.03 ms, 3000: 0.02 ms",
     "Opening the connections took 0 s"
    ],
    "facts": {
@@ -4739,35 +4737,35 @@
     "latency_ms": [
      [
       1,
-      0.05
+      0.03
      ],
      [
       100,
-      0.05
+      0.02
      ],
      [
       500,
-      0.05
+      0.02
      ],
      [
       1000,
-      0.05
+      0.02
      ],
      [
       1500,
-      0.05
+      0.02
      ],
      [
       2000,
-      0.05
+      0.02
      ],
      [
       2500,
-      0.05
+      0.03
      ],
      [
       3000,
-      0.06
+      0.02
      ]
     ],
     "served": 3000,

@@ -874,9 +874,7 @@
     "value_set": "127.0.0.1 -::1"
    },
    "startup_default": {
-    "ok": true,
-    "value": "* -::*",
-    "value_set": "* -::*"
+    "skipped": "Not started with the default (every interface): test servers listen on 127.0.0.1 only."
    },
    "startup_test": {
     "ok": true,
@@ -4740,35 +4738,35 @@
   "connections": {
    "details": [
     "Accepting client connection: accept: No buffer space available",
-    "PING round trip (median of 20) with N connections open: 1: 0.10 ms, 100: 0.33 ms, 500: 1.38 ms, 1000: 2.48 ms, 1500: 3.77 ms, 2000: 5.84 ms",
-    "Opening the connections took 125 s"
+    "PING round trip (median of 20) with N connections open: 1: 0.16 ms, 100: 0.45 ms, 500: 1.49 ms, 1000: 3.06 ms, 1500: 4.68 ms, 2000: 6.42 ms",
+    "Opening the connections took 112 s"
    ],
    "facts": {
     "alive": true,
     "latency_ms": [
      [
       1,
-      0.1
+      0.16
      ],
      [
       100,
-      0.33
+      0.45
      ],
      [
       500,
-      1.38
+      1.49
      ],
      [
       1000,
-      2.48
+      3.06
      ],
      [
       1500,
-      3.77
+      4.68
      ],
      [
       2000,
-      5.84
+      6.42
      ]
     ],
     "served": 2046,
@@ -4913,10 +4911,10 @@
   "unixsocket": {
    "details": [
     "redis-cli -s redis.sock PING: PONG",
-    "Native (non-MSYS2) client on the socket file: failed: No connection could be made because the target machine actively refused it"
+    "Native (non-MSYS2) client on the socket file: failed: connect: WSAECONNREFUSED (connection refused)"
    ],
    "facts": {
-    "native": "failed: No connection could be made because the target machine actively refused it",
+    "native": "failed: connect: WSAECONNREFUSED (connection refused)",
     "redis_cli": "PONG"
    },
    "ok": false,
