@@ -11,5 +11,3 @@ scripts/*.bat text eol=crlf
 # Icon: embedded into the exes byte for byte.
 *.ico binary
 assets/redis-windows.svg text eol=lf
-# Wiki pages: same bytes as on the wiki, so publish-wiki.ps1 shows only real changes.
-docs/wiki/** text eol=lf
