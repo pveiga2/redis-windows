@@ -12,7 +12,8 @@ Redis source, so a new Redis version brings its new options with it.
 
 The `config-guide-linux` and `config-guide` jobs in
 [`build-redis.yml`](../../.github/workflows/build-redis.yml) run on every
-build, pull requests included:
+GitHub build (Manual Build Redis); `scripts/build-local.ps1 -Guide` runs the
+same steps on a PC:
 
 1. **extract** (Linux job): reads `src/config.c` from the release tarball,
    with the `standardConfig` table (names, aliases, types, flags, defaults,

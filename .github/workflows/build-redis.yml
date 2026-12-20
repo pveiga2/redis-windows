@@ -1,5 +1,8 @@
 name: Build Redis
 
+# The build recipe that Manual Build Redis (manual-redis.yml) runs. It has no
+# Run button of its own: GitHub lists it under Actions only because it is a
+# workflow file. Kept apart so a second launcher can reuse it.
 on:
   workflow_call:
     inputs:
@@ -246,6 +249,8 @@ jobs:
   config-guide-linux:
     needs: prepare
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -271,6 +276,8 @@ jobs:
   config-guide:
     needs: [prepare, build-msys2, config-guide-linux]
     runs-on: windows-latest
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -307,7 +314,7 @@ jobs:
         shell: bash
         run: |
           # Releases of the newest version commit the guide to main; this only
-          # tells a pull request what would change.
+          # shows what a release would change.
           if git diff --no-index --stat docs/config guide/out/config; then
             echo "docs/config is up to date"
           else
