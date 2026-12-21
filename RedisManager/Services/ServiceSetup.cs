@@ -3,25 +3,6 @@ using System.Windows.Forms;
 
 namespace RedisManager.Services;
 
-/// <summary>What the Add dialog asks RedisService.exe to install.</summary>
-internal sealed class InstallRequest
-{
-    public string ServiceName { get; set; } = "";
-    public string DisplayName { get; set; } = "";
-    public int Port { get; set; }
-    /// <summary>redis.conf for this service. Created from <see cref="ConfigTemplate"/> if it doesn't exist.</summary>
-    public string ConfigFile { get; set; } = "";
-    public string? ConfigTemplate { get; set; }
-    public string DataFolder { get; set; } = "";
-    /// <summary>Wrapper and Redis output log folder, or null for none.</summary>
-    public string? LogFolder { get; set; }
-    public StartMode StartMode { get; set; } = StartMode.Automatic;
-    /// <summary>RedisService --account value; null for the service's own virtual account.</summary>
-    public string? Account { get; set; }
-    /// <summary>Start the service right after installing it (always for automatic ones).</summary>
-    public bool StartNow { get; set; }
-}
-
 /// <summary>
 /// Adds a service with "RedisService.exe install", from the folder this
 /// program runs in, so the manager and the command line install services in
@@ -40,34 +21,7 @@ internal static class ServiceSetup
     public static string DefaultServiceFolder(string serviceName) =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Redis", serviceName);
 
-    public static string StartModeArgument(StartMode mode) => mode switch
-    {
-        StartMode.Automatic => "auto",
-        StartMode.AutomaticDelayed => "delayed-auto",
-        StartMode.Manual => "manual",
-        StartMode.Disabled => "disabled",
-        _ => "auto"
-    };
-
-    public static List<string> Arguments(InstallRequest request)
-    {
-        var args = new List<string>
-        {
-            "install",
-            "--service-name", request.ServiceName,
-            "--display-name", request.DisplayName,
-            "--description", $"Redis in-memory data store, port {request.Port}",
-            "-c", request.ConfigFile,
-            "--port", request.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            "--dir", request.DataFolder,
-            "--start-mode", StartModeArgument(request.StartMode)
-        };
-        if (!string.IsNullOrWhiteSpace(request.LogFolder))
-            args.AddRange(["--log-dir", request.LogFolder!]);
-        if (request.Account != null)
-            args.AddRange(["--account", request.Account]);
-        return args;
-    }
+    public static List<string> Arguments(InstallRequest request) => InstallCheck.Arguments(request);
 
     /// <summary>The command line, for display and for copying into scripts.</summary>
     public static string CommandLine(InstallRequest request) =>
@@ -161,18 +115,7 @@ internal static class ServiceSetup
     }
 
     /// <summary>Checks a new service name; returns the problem, or null if it is fine.</summary>
-    public static string? ValidateServiceName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return "Enter a service name.";
-        if (name.Length > 80)
-            return "Use at most 80 characters for the service name.";
-        if (name.IndexOfAny(['/', '\\', '"', '\'']) >= 0 || name.Any(char.IsControl))
-            return "The service name can't contain / \\ \" ' or control characters.";
-        if (name.Trim() != name)
-            return "The service name can't start or end with a space.";
-        return null;
-    }
+    public static string? ValidateServiceName(string name) => InstallCheck.ValidateServiceName(name);
 
     /// <summary>TCP ports something on this PC listens on right now.</summary>
     public static HashSet<int> ListeningPorts()

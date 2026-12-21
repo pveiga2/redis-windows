@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Unit tests for RedisManager.exe: dotnet test RedisManager.Tests
+	     RedisManager.exe targets .NET Framework 4.6.2 (Windows only), so the tests
+	     compile its Windows-independent source files again, for .NET 10, and run
+	     on any machine (Windows, Linux) in a few seconds. Nothing here touches the
+	     services or files of the PC: tests work in temporary folders and use a fake
+	     service. Tests of Windows path rules are skipped on other systems. -->
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<LangVersion>latest</LangVersion>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<IsPackable>false</IsPackable>
+		<IsTestProject>true</IsTestProject>
+		<RootNamespace>RedisManager.Tests</RootNamespace>
+		<!-- CA1416: the ServiceControllerStatus values are marked Windows-only; the tests
+		     only compare them and never call Windows. -->
+		<NoWarn>$(NoWarn);CA1416</NoWarn>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<!-- Same packages on every machine (see packages.lock.json). -->
+		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+		<RestoreLockedMode Condition="'$(RestoreLockedMode)' == ''">true</RestoreLockedMode>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+		<PackageReference Include="xunit" Version="2.9.3" />
+		<PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+		<!-- Only for the ServiceControllerStatus type in the linked files; nothing calls Windows. -->
+		<PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- The RedisManager code under test: everything without Windows Forms or
+		     Windows API calls. The Windows side of saving settings is behind
+		     IServiceControl, which the tests replace with a fake. -->
+		<Compile Include="..\RedisManager\GlobalUsings.cs" Link="Linked\GlobalUsings.cs" />
+		<Compile Include="..\RedisManager\Services\ConfigSaver.cs" Link="Linked\ConfigSaver.cs" />
+		<Compile Include="..\RedisManager\Services\InstallCheck.cs" Link="Linked\InstallCheck.cs" />
+		<Compile Include="..\RedisManager\Services\IServiceControl.cs" Link="Linked\IServiceControl.cs" />
+		<Compile Include="..\RedisManager\Services\Operation.cs" Link="Linked\Operation.cs" />
+		<Compile Include="..\RedisManager\Services\RedisClient.cs" Link="Linked\RedisClient.cs" />
+		<Compile Include="..\RedisManager\Services\RedisConfigFile.cs" Link="Linked\RedisConfigFile.cs" />
+		<Compile Include="..\RedisManager\Services\RedisPaths.cs" Link="Linked\RedisPaths.cs" />
+		<Compile Include="..\RedisManager\Services\RedisProbe.cs" Link="Linked\RedisProbe.cs" />
+		<Compile Include="..\RedisManager\Services\RedisServiceInfo.cs" Link="Linked\RedisServiceInfo.cs" />
+		<Compile Include="..\RedisManager\Services\RedisSettings.cs" Link="Linked\RedisSettings.cs" />
+		<Compile Include="..\RedisManager\Services\SavePlan.cs" Link="Linked\SavePlan.cs" />
+		<Compile Include="..\RedisManager\Services\SettingsReview.cs" Link="Linked\SettingsReview.cs" />
+		<!-- RedisService.exe's redis.conf reader: it must read what the editor writes. -->
+		<Compile Include="..\Service\RedisConnectionSettings.cs" Link="Linked\RedisConnectionSettings.cs" />
+	</ItemGroup>
+
+</Project>

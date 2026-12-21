@@ -326,8 +326,6 @@ internal sealed class AddServiceForm : Form
     {
         var request = BuildRequest();
         checkedRequest = request;
-        var errors = new List<string>();
-        var warnings = new List<string>();
 
         // Automatic services are always started by the install.
         var automatic = request.StartMode is StartMode.Automatic or StartMode.AutomaticDelayed;
@@ -345,69 +343,18 @@ internal sealed class AddServiceForm : Form
             _filling = false;
         }
 
-        if (!File.Exists(ServiceSetup.RedisServiceExe))
-            errors.Add($"RedisService.exe is not in {ServiceSetup.ProgramFolder}. Run Redis Manager from the folder of the with-Service package.");
-
-        if (ServiceSetup.ValidateServiceName(request.ServiceName) is { } nameError)
-            errors.Add(nameError);
-        else if (_allServiceNames.Contains(request.ServiceName))
-            errors.Add($"A service named \"{request.ServiceName}\" already exists.");
-        if (request.DisplayName.Length == 0)
-            errors.Add("Enter a display name.");
-
-        var portOwner = _redisServices.FirstOrDefault(s => s.Port == request.Port);
-        if (portOwner != null)
-            errors.Add($"Port {request.Port} is already used by the Redis service \"{portOwner.Name}\".");
-        else if (_listeningPorts.Contains(request.Port))
-            warnings.Add($"Something on this PC listens on port {request.Port} right now; the new service can't start while it does.");
-
-        CheckPath("config file", request.ConfigFile, errors);
-        if (Path.IsPathRooted(request.ConfigFile))
+        var result = InstallCheck.Check(request, new InstallContext
         {
-            if (File.Exists(request.ConfigFile))
-            {
-                _configNote.Text = "This file exists and is used as it is.";
-                var sharing = _redisServices.FirstOrDefault(s => RedisPaths.SamePath(s.ConfigFile, request.ConfigFile));
-                if (sharing != null)
-                    warnings.Add($"\"{sharing.Name}\" uses the same config file. That works (port and data folder are set per service), but a change to the file affects both.");
-            }
-            else if (Directory.Exists(request.ConfigFile))
-            {
-                errors.Add("The config file path is a folder; add a file name such as redis.conf.");
-            }
-            else if (_template != null)
-            {
-                _configNote.Text = $"Will be created as a copy of {_template}.";
-            }
-            else
-            {
-                _configNote.Text = "";
-                errors.Add($"The config file does not exist, and there is no redis.conf in {ServiceSetup.ProgramFolder} to copy it from.");
-            }
-        }
-        else
-        {
-            _configNote.Text = "";
-        }
-
-        CheckPath("data folder", request.DataFolder, errors);
-        if (RedisPaths.SamePath(request.DataFolder, ServiceSetup.ProgramFolder))
-            errors.Add("Use a data folder other than the program folder: the service account must not be able to change the program files.");
-        var dataOwner = _redisServices.FirstOrDefault(s => RedisPaths.SamePath(s.DataFolder, request.DataFolder));
-        if (dataOwner != null)
-            errors.Add($"\"{dataOwner.Name}\" already keeps its data in {request.DataFolder}; two Redis servers must not share a data folder.");
-        else if (Path.IsPathRooted(request.DataFolder) && SafeAny(request.DataFolder))
-            warnings.Add($"{request.DataFolder} already has files in it. If it holds dump.rdb or appendonly files, the new service loads that data.");
-
-        if (request.LogFolder != null)
-        {
-            CheckPath("log folder", request.LogFolder, errors);
-            if (RedisPaths.SamePath(request.LogFolder, ServiceSetup.ProgramFolder))
-                errors.Add("Use a log folder other than the program folder.");
-        }
-
-        if (request.Account == "LocalSystem")
-            warnings.Add("Local System can do anything on this PC; a Redis security hole would then be one for the whole PC. Use it only if the default account can't work.");
+            ProgramFolder = ServiceSetup.ProgramFolder,
+            RedisServiceExeExists = File.Exists(ServiceSetup.RedisServiceExe),
+            ServiceNames = _allServiceNames,
+            RedisServices = _redisServices,
+            ListeningPorts = _listeningPorts,
+            Template = _template
+        }, out var configNote);
+        _configNote.Text = configNote;
+        var errors = result.Errors;
+        var warnings = result.Warnings;
 
         _command.Text = ServiceSetup.CommandLine(request);
 
@@ -422,40 +369,6 @@ internal sealed class AddServiceForm : Form
 
         _install.Enabled = errors.Count == 0;
         return errors.Count == 0;
-    }
-
-    private static void CheckPath(string what, string path, List<string> errors)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            errors.Add($"Enter the {what}.");
-            return;
-        }
-        if (!Path.IsPathRooted(path) || path.StartsWith(@"\", StringComparison.Ordinal) && !path.StartsWith(@"\\", StringComparison.Ordinal))
-        {
-            errors.Add($"Enter the full path of the {what}, starting with a drive letter (for example C:\\).");
-            return;
-        }
-        try
-        {
-            _ = Path.GetFullPath(path);
-        }
-        catch (Exception)
-        {
-            errors.Add($"The {what} \"{path}\" is not a valid path.");
-        }
-    }
-
-    private static bool SafeAny(string folder)
-    {
-        try
-        {
-            return Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any();
-        }
-        catch (Exception)
-        {
-            return false;
-        }
     }
 
     private void OnInstall()

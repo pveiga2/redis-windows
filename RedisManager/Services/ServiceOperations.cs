@@ -4,21 +4,6 @@ using System.ServiceProcess;
 
 namespace RedisManager.Services;
 
-/// <summary>An operation could not be done; the message says why, for the user.</summary>
-internal sealed class OperationFailedException(string message, string? details = null) : Exception(message)
-{
-    /// <summary>Program output or other detail, shown under the message.</summary>
-    public string? Details { get; } = details;
-}
-
-/// <summary>What an operation did, for the user.</summary>
-internal sealed class OperationResult(string message, string? warning = null, string? details = null)
-{
-    public string Message { get; } = message;
-    public string? Warning { get; } = warning;
-    public string? Details { get; } = details;
-}
-
 /// <summary>
 /// Start, stop, restart, start type and remove. Every call blocks while
 /// Windows works, with a time limit, so callers run it on a background thread;
@@ -263,14 +248,5 @@ internal static class ServiceOperations
     }
 
     /// <summary>ServiceController wraps the Windows error; show both parts.</summary>
-    public static string Describe(Exception ex)
-    {
-        var messages = new List<string>();
-        for (var e = ex; e != null; e = e.InnerException)
-        {
-            if (!messages.Contains(e.Message))
-                messages.Add(e.Message.TrimEnd('.'));
-        }
-        return string.Join(": ", messages) + ".";
-    }
+    public static string Describe(Exception ex) => ErrorText.Describe(ex);
 }

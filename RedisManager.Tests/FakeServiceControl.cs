@@ -1,0 +1,65 @@
+using System.ServiceProcess;
+using RedisManager.Services;
+
+namespace RedisManager.Tests;
+
+/// <summary>
+/// A pretend Windows service for <see cref="ConfigSaver"/>: records every call
+/// and can be told to fail at any step. Start can look at the files as they
+/// are at that moment, as Redis would.
+/// </summary>
+internal sealed class FakeServiceControl : IServiceControl
+{
+    public ServiceControllerStatus? State { get; set; } = ServiceControllerStatus.Running;
+    public List<string> Calls { get; } = [];
+
+    /// <summary>Called on each start with the service as passed; throw to make the start fail.</summary>
+    public Func<RedisServiceInfo, OperationResult>? OnStart { get; set; }
+    public Exception? StopFails { get; set; }
+    public Exception? SetCommandLineFails { get; set; }
+    public Exception? CopyPermissionsFails { get; set; }
+    public Exception? TurnOnAppendOnlyFails { get; set; }
+    public string? CommandLine { get; private set; }
+
+    public ServiceControllerStatus? Status(string name) => State;
+
+    public OperationResult Start(RedisServiceInfo service, IProgress<string> progress)
+    {
+        Calls.Add($"start {service.Host}:{service.Port}");
+        var result = OnStart?.Invoke(service) ?? new OperationResult("started");
+        State = ServiceControllerStatus.Running;
+        return result;
+    }
+
+    public OperationResult Stop(RedisServiceInfo service, IProgress<string> progress)
+    {
+        Calls.Add("stop");
+        if (StopFails != null)
+            throw StopFails;
+        State = ServiceControllerStatus.Stopped;
+        return new OperationResult("stopped");
+    }
+
+    public void SetCommandLine(string name, string commandLine, string? description)
+    {
+        Calls.Add($"command line {commandLine}");
+        if (SetCommandLineFails != null)
+            throw SetCommandLineFails;
+        CommandLine = commandLine;
+    }
+
+    public void CopyPermissions(string original, string copy)
+    {
+        if (CopyPermissionsFails != null)
+            throw CopyPermissionsFails;
+    }
+
+    public void TurnOnAppendOnly(RedisServiceInfo service, IProgress<string> progress)
+    {
+        Calls.Add("appendonly on");
+        if (TurnOnAppendOnlyFails != null)
+            throw TurnOnAppendOnlyFails;
+    }
+
+    public void TurnOffAppendOnly(RedisServiceInfo service) => Calls.Add("appendonly off");
+}

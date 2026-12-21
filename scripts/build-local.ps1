@@ -17,8 +17,10 @@
       container; see scripts/config-guide-linux.sh).
     - with -CompareRelease: downloads the published release zip and compares
       every exe and dll section by section (scripts/compare-builds.py).
-    - with -Test: the release workflow's tests that need nothing installed:
-      SET/GET and 2,000 concurrent clients, with redis-server on 127.0.0.1 only.
+    - with -Test: RedisManager.exe's unit tests (RedisManager.Tests, a few
+      seconds; not with -NoService), then the release workflow's tests that
+      need nothing installed: SET/GET and 2,000 concurrent clients, with
+      redis-server on 127.0.0.1 only.
     - with -ServiceTests (implies -Test; run from an elevated PowerShell): the
       release workflow's Windows service tests (service account, shutdown save,
       crash restart, WinSW parity, BGSAVE). They install temporary services
@@ -192,6 +194,23 @@ if ($Test) {
         $started = Get-Date
         try { & $block; $script:tests += "PASS  $name ($([int]((Get-Date) - $started).TotalSeconds) s)" }
         catch { $script:tests += "FAIL  ${name}: $($_.Exception.Message)"; Write-Warning "$name failed: $($_.Exception.Message)" }
+    }
+
+    if (-not $NoService) {
+        # RedisManager.exe's unit tests (RedisManager.Tests): seconds; they touch
+        # no service, only temporary folders, which go under the workspace.
+        Invoke-Test 'RedisManager unit tests' {
+            $savedTemp, $savedTmp = $env:TEMP, $env:TMP
+            $env:TEMP = $env:TMP = Join-Path $work 'test-tmp'
+            New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+            Push-Location $repoRoot
+            try {
+                Invoke-Native { dotnet test RedisManager.Tests\RedisManager.Tests.csproj -c Release } 'dotnet test RedisManager.Tests'
+            } finally {
+                Pop-Location
+                $env:TEMP, $env:TMP = $savedTemp, $savedTmp
+            }
+        }
     }
 
     Invoke-Test 'redis-server --version' {
