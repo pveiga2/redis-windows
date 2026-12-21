@@ -407,7 +407,7 @@ public class ConfigSaverTests : IDisposable
         var ex = Fails(plan);
         Assert.Contains("so they were undone", ex.Message);
         Assert.Contains("without any keys", ex.Details);
-        Assert.Contains("1,234", ex.Details);
+        Assert.Contains(1234L.ToString("N0"), ex.Details); // as Windows shows numbers (1.234 in Germany)
         Assert.Equal(OldText, ConfigText);
         // The old change log folder is back; the one made here is kept aside.
         Assert.True(File.Exists(Path.Combine(seed.Folder, "old.incr")));
