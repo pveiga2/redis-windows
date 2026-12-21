@@ -18,7 +18,13 @@ internal sealed class FakeServiceControl : IServiceControl
     public Exception? StopFails { get; set; }
     public Exception? SetCommandLineFails { get; set; }
     public Exception? CopyPermissionsFails { get; set; }
-    public Exception? TurnOnAppendOnlyFails { get; set; }
+    /// <summary>What KeyCount answers: before the first start, and after it.</summary>
+    public long? KeysBefore { get; set; } = 5;
+    public long? KeysAfter { get; set; } = 5;
+    /// <summary>What Save answers (null: saved); OnSave runs first, to write dump.rdb as Redis would.</summary>
+    public string? SaveFails { get; set; }
+    public Action? OnSave { get; set; }
+    private bool _started;
     public string? CommandLine { get; private set; }
 
     public ServiceControllerStatus? Status(string name) => State;
@@ -26,6 +32,7 @@ internal sealed class FakeServiceControl : IServiceControl
     public OperationResult Start(RedisServiceInfo service, IProgress<string> progress)
     {
         Calls.Add($"start {service.Host}:{service.Port}");
+        _started = true;
         var result = OnStart?.Invoke(service) ?? new OperationResult("started");
         State = ServiceControllerStatus.Running;
         return result;
@@ -54,12 +61,12 @@ internal sealed class FakeServiceControl : IServiceControl
             throw CopyPermissionsFails;
     }
 
-    public void TurnOnAppendOnly(RedisServiceInfo service, IProgress<string> progress)
-    {
-        Calls.Add("appendonly on");
-        if (TurnOnAppendOnlyFails != null)
-            throw TurnOnAppendOnlyFails;
-    }
+    public long? KeyCount(RedisServiceInfo service) => _started ? KeysAfter : KeysBefore;
 
-    public void TurnOffAppendOnly(RedisServiceInfo service) => Calls.Add("appendonly off");
+    public string? Save(RedisServiceInfo service)
+    {
+        Calls.Add("save");
+        OnSave?.Invoke();
+        return SaveFails;
+    }
 }

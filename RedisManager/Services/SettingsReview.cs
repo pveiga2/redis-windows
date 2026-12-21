@@ -53,13 +53,11 @@ internal sealed class EditorContext
     public long TotalMemory { get; set; }
     /// <summary>The databases that hold keys now; null when Redis doesn't answer.</summary>
     public IReadOnlyList<int>? UsedDatabases { get; set; }
-    /// <summary>Redis answers CONFIG GET (CONFIG is not renamed or disabled).</summary>
-    public bool ConfigCommandWorks { get; set; }
     /// <summary>Lines Redis would refuse (see <see cref="RedisConfigFile.Problems"/>).</summary>
     public List<string> FileProblems { get; set; } = [];
 
     public static EditorContext Create(RedisServiceInfo service, byte[] configBytes, IReadOnlyList<OtherService> others,
-        ICollection<int> listeningPorts, long totalMemory, IReadOnlyList<int>? usedDatabases, bool configCommandWorks)
+        ICollection<int> listeningPorts, long totalMemory, IReadOnlyList<int>? usedDatabases)
     {
         var file = RedisConfigFile.Parse(configBytes);
         return new EditorContext
@@ -75,7 +73,6 @@ internal sealed class EditorContext
             ListeningPorts = listeningPorts,
             TotalMemory = totalMemory,
             UsedDatabases = usedDatabases,
-            ConfigCommandWorks = configCommandWorks,
             FileProblems = file.Problems()
         };
     }
@@ -137,6 +134,8 @@ internal static class SettingsReview
                 errors.Add($"Port {s.Port} is already used by the Redis service \"{owner.Name}\".");
             else if (context.ListeningPorts.Contains(s.Port))
                 errors.Add($"Port {s.Port}: another program on this PC listens on it right now, so Redis could not start. Choose another port.");
+            if (PortWarning(s.Port) is { } portWarning)
+                warnings.Add(portWarning);
             warnings.Add($"Change REDIS_PORT to {s.Port} in the website's .env file too.");
         }
 
@@ -185,10 +184,13 @@ internal static class SettingsReview
         // Saving data
         if (s.Persistence == Persistence.None && original.Persistence != Persistence.None)
             warnings.Add($"Redis will not save any data: after every restart it starts empty, and users are logged out if sessions are stored in it. The current {original.DbFileName} is put aside (renamed, not deleted), so Redis can't load old data from it later.");
-        if (AppendOnlyProblem(context, original, s) is { } appendOnly)
-            errors.Add(appendOnly);
-        else if (TurnsOnAppendOnly(original, s) && context.ConfigCommandWorks)
-            warnings.Add("Redis first writes all its data into the change log; with much data that takes a while.");
+        if (TurnsOnAppendOnly(original, s))
+        {
+            if (context.DataPath(original.AppendDirName) == null)
+                errors.Add("Saving data: the data folder of this service is unknown, so Redis Manager can't start the change log from the saved data. Without that, Redis would start empty.");
+            else
+                warnings.Add("Turning on the change log restarts Redis. Redis Manager starts the log from a fresh dump.rdb, so no data is lost.");
+        }
 
         // General
         var highestUsed = context.UsedDatabases is { Count: > 0 } ? context.UsedDatabases.Max() : -1;
@@ -209,30 +211,18 @@ internal static class SettingsReview
     private static bool TurnsOnAppendOnly(RedisSettings before, RedisSettings after) => !before.AppendOnly && after.AppendOnly;
 
     /// <summary>
-    /// Why the change log can't be turned on safely now, or null. Started with
-    /// "appendonly yes" and no change log yet, Redis ignores dump.rdb and
-    /// starts empty; so the log is turned on while Redis runs (CONFIG SET),
-    /// which needs a running Redis whose CONFIG command works, unless there
-    /// is no data to lose.
+    /// A warning for ports that invite trouble later, or null: below 1024 they
+    /// belong to well-known services (80 and 443 are websites); from 49152 on
+    /// Windows hands them out to programs at random, which can take the port
+    /// before Redis starts.
     /// </summary>
-    public static string? AppendOnlyProblem(EditorContext context, RedisSettings before, RedisSettings after)
+    public static string? PortWarning(int port)
     {
-        if (!TurnsOnAppendOnly(before, after) || context.ConfigCommandWorks)
-            return null;
-        const string why = "Started with the change log on, Redis reads only the change log, which doesn't exist yet, and ignores the saved snapshot: it would start EMPTY.";
-        if (context.UsedDatabases != null)
-        {
-            if (context.UsedDatabases.Count == 0)
-                return null; // Redis runs and holds no data: nothing to lose
-            return $"Saving data: the change log can't be turned on without losing the data now in Redis. {why} " +
-                   "Redis Manager turns it on safely only with Redis's CONFIG command, which this redis.conf renames or turns off. Keep the current choice, or ask an administrator.";
-        }
-        var snapshot = context.DataPath(before.DbFileName);
-        if (snapshot == null)
-            return $"Saving data: Redis isn't answering and its data folder is unknown, so Redis Manager can't check for saved data. {why} Start the service first.";
-        if (File.Exists(snapshot))
-            return $"Saving data: start the service first. {why} With Redis running, Redis Manager turns the log on without losing the data in {snapshot}.";
-        return null; // no data to lose
+        if (port < 1024)
+            return $"Port {port} is below 1024, where standard services live (for example 80 and 443 for websites). If such a service is set up later, it and Redis can't both start. Redis's usual ports are 6379 and up.";
+        if (port >= 49152)
+            return $"Port {port} is in the range Windows hands out to programs at random (49152-65535), so another program may take it before Redis starts. Redis's usual ports are 6379 and up.";
+        return null;
     }
 
     /// <summary>The list for the review: what changes, from what to what.</summary>
@@ -252,9 +242,10 @@ internal static class SettingsReview
             list.Add(new SettingChange("Password", before.Password == null ? "none" : "set", after.Password == null ? "none" : before.Password == null ? "set" : "changed", true));
         Add("Memory limit", RedisSettings.DescribeMemory(before.MaxMemoryBytes), RedisSettings.DescribeMemory(after.MaxMemoryBytes));
         Add("When the limit is reached", RedisSettings.DescribePolicy(before.Policy), RedisSettings.DescribePolicy(after.Policy));
-        // Turning saving off puts dump.rdb aside, which needs Redis stopped.
+        // Turning saving off puts dump.rdb aside, and turning the change log on
+        // starts it from dump.rdb: both need Redis stopped.
         Add("Saving data", RedisSettings.DescribePersistence(before), RedisSettings.DescribePersistence(after),
-            stopFirst: after.Persistence == Persistence.None && before.Persistence != Persistence.None);
+            stopFirst: after.Persistence == Persistence.None && before.Persistence != Persistence.None || TurnsOnAppendOnly(before, after));
         Add("Number of databases", before.Databases.ToString(CultureInfo.InvariantCulture), after.Databases.ToString(CultureInfo.InvariantCulture));
         Add("Clients at most", before.MaxClients.ToString("N0", CultureInfo.InvariantCulture), after.MaxClients.ToString("N0", CultureInfo.InvariantCulture));
         Add("Log detail", RedisSettings.DescribeLogLevel(before.LogLevel), RedisSettings.DescribeLogLevel(after.LogLevel));
@@ -302,18 +293,22 @@ internal static class SettingsReview
             NewPassword = settings.UsesAcl ? context.Service.Password : settings.Password
         };
 
-        if (TurnsOnAppendOnly(original, settings))
+        if (TurnsOnAppendOnly(original, settings)
+            && context.DataPath(original.AppendDirName) is { } logFolder && context.DataPath(original.DbFileName) is { } snapshot)
         {
-            if (context.ConfigCommandWorks)
-                plan.TurnOnAppendOnlyLive = true;
-            // Else nothing is lost (see AppendOnlyProblem); an old change log
-            // left in the data folder would bring back old data.
-            else if (context.DataPath(settings.AppendDirName) is { } oldLog)
-                plan.SetAside.Add(oldLog);
+            // An old change log would be loaded instead: put it aside, then
+            // start a new one from dump.rdb (Redis would ignore dump.rdb).
+            plan.SetAside.Add(logFolder);
+            plan.SeedAppendOnly = new AppendOnlySeed(snapshot, logFolder, original.AppendFileName);
+            // With save "" stopping Redis doesn't write dump.rdb: SAVE must work.
+            plan.SaveMustSucceed = original.SaveRules.Count == 0;
         }
-        if (settings.Persistence == Persistence.None && original.Persistence != Persistence.None
-            && context.DataPath(original.DbFileName) is { } snapshot)
-            plan.SetAside.Add(snapshot);
+        if (settings.Persistence == Persistence.None && original.Persistence != Persistence.None)
+        {
+            plan.MayStartEmpty = true;
+            if (context.DataPath(original.DbFileName) is { } oldSnapshot)
+                plan.SetAside.Add(oldSnapshot);
+        }
         return plan;
     }
 

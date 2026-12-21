@@ -4,8 +4,8 @@ namespace RedisManager.Services;
 
 /// <summary>
 /// Asks a running Redis a few things: does it answer (PING, after AUTH if
-/// redis.conf has a password), which databases hold data, and CONFIG for the
-/// change log. Nothing here throws for a Redis that doesn't answer.
+/// redis.conf has a password), which databases hold data, how many keys it
+/// has, and to save now. Nothing here throws for a Redis that doesn't answer.
 /// </summary>
 internal static class RedisProbe
 {
@@ -91,69 +91,60 @@ internal static class RedisProbe
         return values;
     }
 
-    /// <summary>
-    /// A setting as Redis uses it now (CONFIG GET), or null when Redis doesn't
-    /// answer or CONFIG is renamed or disabled (as in some production redis.conf files).
-    /// </summary>
-    public static string? ConfigGet(string host, int port, string? password, string name, TimeSpan timeout) =>
-        Ask(host, port, password, timeout, client => ConfigGet(client, name));
-
-    public static string? ConfigGet(RedisClient client, string name)
+    /// <summary>How many keys Redis holds in all databases ("INFO keyspace"), or null when it doesn't answer.</summary>
+    public static long? KeyCount(string host, int port, string? password, TimeSpan timeout)
     {
-        var reply = client.Execute("CONFIG", "GET", name);
-        return reply.Kind == ReplyKind.Array && reply.Items.Count >= 2 ? reply.Items[1].Text : null;
-    }
-
-    /// <summary>
-    /// Turns on the change log (append-only file) while Redis runs, the way
-    /// Redis documents it: CONFIG SET appendonly yes makes Redis write all its
-    /// data into a new log first; this waits until that is done. Only then may
-    /// redis.conf say "appendonly yes": started with that and no log yet,
-    /// Redis would ignore dump.rdb and start empty.
-    /// </summary>
-    public static void TurnOnAppendOnly(string host, int port, string? password, TimeSpan maxWait, IProgress<string> progress)
-    {
-        using var client = Open(host, port, password, TimeSpan.FromSeconds(5))
-            ?? throw new OperationFailedException("Redis does not answer, so the change log can't be turned on without losing data.");
-        TurnOnAppendOnly(client, maxWait, progress, TimeSpan.FromMilliseconds(500));
-    }
-
-    public static void TurnOnAppendOnly(RedisClient client, TimeSpan maxWait, IProgress<string> progress, TimeSpan pollInterval)
-    {
-        progress.Report("Turning on the change log: Redis writes all its data into it first...");
-        var set = client.Execute("CONFIG", "SET", "appendonly", "yes");
-        if (set.IsError)
-            throw new OperationFailedException($"Redis refused to turn on the change log: {set.Text}");
-
-        var started = DateTime.UtcNow;
-        while (true)
+        try
         {
-            var reply = client.Execute("INFO", "persistence");
-            if (reply.Kind != ReplyKind.Bulk)
-                throw new OperationFailedException($"Redis did not report its saving state: {reply}");
-            var info = ParseInfo(reply.Text!);
-            var busy = Value(info, "aof_rewrite_in_progress") == "1" || Value(info, "aof_rewrite_scheduled") == "1";
-            if (!busy)
-            {
-                if (Value(info, "aof_last_bgrewrite_status") is { } status && status != "ok")
-                    throw new OperationFailedException($"Redis could not write the change log (status: {status}). See the Redis log.");
-                if (Value(info, "aof_enabled") != "1")
-                    throw new OperationFailedException("Redis did not turn on the change log. See the Redis log.");
-                return;
-            }
-            var elapsed = DateTime.UtcNow - started;
-            if (elapsed > maxWait)
-                throw new OperationFailedException($"Redis is still writing the change log after {(int)elapsed.TotalSeconds} s.");
-            progress.Report($"Redis is writing all its data into the change log ({(int)elapsed.TotalSeconds} s)...");
-            Thread.Sleep(pollInterval);
+            using var client = Open(host, port, password, timeout);
+            var info = client?.Execute("INFO", "keyspace");
+            return info?.Kind == ReplyKind.Bulk ? ParseKeyCount(info.Text!) : null;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
-    /// <summary>Undoes <see cref="TurnOnAppendOnly(string,int,string?,TimeSpan,IProgress{string})"/>; true if Redis agreed.</summary>
-    public static bool TurnOffAppendOnly(string host, int port, string? password) =>
-        Ask(host, port, password, TimeSpan.FromSeconds(5), client => client.Execute("CONFIG", "SET", "appendonly", "no").IsError ? null : "ok") != null;
+    /// <summary>The sum of "keys=" in INFO keyspace lines such as "db0:keys=12,expires=3,avg_ttl=0".</summary>
+    public static long ParseKeyCount(string info)
+    {
+        long total = 0;
+        foreach (var pair in ParseInfo(info))
+        {
+            if (!pair.Key.StartsWith("db", StringComparison.Ordinal))
+                continue;
+            foreach (var part in pair.Value.Split(','))
+            {
+                if (part.StartsWith("keys=", StringComparison.Ordinal)
+                    && long.TryParse(part.Substring(5), NumberStyles.None, CultureInfo.InvariantCulture, out var keys))
+                    total += keys;
+            }
+        }
+        return total;
+    }
 
-    private static string? Value(Dictionary<string, string> info, string name) => info.TryGetValue(name, out var value) ? value : null;
+    /// <summary>
+    /// SAVE: Redis writes dump.rdb now, in its own process (no background
+    /// copy, which MSYS2's fork emulation can fail to make). Returns null when
+    /// done, else why not.
+    /// </summary>
+    public static string? Save(string host, int port, string? password, TimeSpan timeout)
+    {
+        try
+        {
+            using var client = Open(host, port, password, TimeSpan.FromSeconds(5));
+            if (client == null)
+                return "Redis does not answer.";
+            client.SetTimeout(timeout);
+            var reply = client.Execute("SAVE");
+            return reply.IsError ? reply.Text : null;
+        }
+        catch (Exception ex)
+        {
+            return ErrorText.Describe(ex);
+        }
+    }
 
     /// <summary>A connection that has logged in, or null.</summary>
     private static RedisClient? Open(string host, int port, string? password, TimeSpan timeout)

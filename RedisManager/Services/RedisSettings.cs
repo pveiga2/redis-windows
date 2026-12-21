@@ -92,6 +92,8 @@ internal sealed class RedisSettings
     public string DbFileName { get; set; } = "dump.rdb";
     /// <summary>The change log's folder in the data folder ("appenddirname"; read only).</summary>
     public string AppendDirName { get; set; } = "appendonlydir";
+    /// <summary>The change log's base name ("appendfilename"; read only).</summary>
+    public string AppendFileName { get; set; } = "appendonly.aof";
 
     /// <summary>The change log (append-only file) is on.</summary>
     public bool AppendOnly => Persistence is Persistence.SnapshotsAndLog or Persistence.LogOnly;
@@ -146,6 +148,7 @@ internal sealed class RedisSettings
         settings.LogFile = Value(file, "logfile") ?? "";
         settings.DbFileName = Value(file, "dbfilename") is { Length: > 0 } dbFile ? dbFile : "dump.rdb";
         settings.AppendDirName = Value(file, "appenddirname") is { Length: > 0 } appendDir ? appendDir : "appendonlydir";
+        settings.AppendFileName = Value(file, "appendfilename") is { Length: > 0 } appendFile ? appendFile : "appendonly.aof";
         settings.Includes = file.All("include").Select(d => d.Value).ToList();
         return settings;
     }

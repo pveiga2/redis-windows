@@ -25,9 +25,9 @@ internal interface IServiceControl
     /// <summary>Gives <paramref name="copy"/> the same permissions as <paramref name="original"/> (best effort).</summary>
     void CopyPermissions(string original, string copy);
 
-    /// <summary>CONFIG SET appendonly yes on the running Redis, waiting until the log is written.</summary>
-    void TurnOnAppendOnly(RedisServiceInfo service, IProgress<string> progress);
+    /// <summary>How many keys the running Redis holds, or null if it can't be asked.</summary>
+    long? KeyCount(RedisServiceInfo service);
 
-    /// <summary>Undoes <see cref="TurnOnAppendOnly"/> (best effort).</summary>
-    void TurnOffAppendOnly(RedisServiceInfo service);
+    /// <summary>Makes the running Redis write dump.rdb now (SAVE); returns null when done, else why not.</summary>
+    string? Save(RedisServiceInfo service);
 }

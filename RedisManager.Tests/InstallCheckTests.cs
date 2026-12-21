@@ -74,6 +74,14 @@ public class InstallCheckTests : IDisposable
         Assert.Contains(Check(Request(), Context(services: [new RedisServiceInfo { Name = "Redis", Port = 6380 }])).Errors, e => e.Contains("\"Redis\""));
 
     [Fact]
+    public void Well_known_port_is_allowed_with_a_warning()
+    {
+        var result = Check(Request(r => r.Port = 443), Context());
+        Assert.True(result.Ok);
+        Assert.Contains(result.Warnings, w => w.Contains("Port 443 is below 1024"));
+    }
+
+    [Fact]
     public void Port_another_program_listens_on() =>
         Assert.Contains(Check(Request(), Context(listening: [6380])).Errors, e => e.Contains("another program"));
 

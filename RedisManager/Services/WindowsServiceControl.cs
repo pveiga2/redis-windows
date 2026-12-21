@@ -9,8 +9,8 @@ internal sealed class WindowsServiceControl : IServiceControl
 {
     public static readonly WindowsServiceControl Instance = new();
 
-    /// <summary>How long Redis may take to write all its data into a new change log.</summary>
-    private static readonly TimeSpan AppendOnlyRewriteTimeout = TimeSpan.FromMinutes(15);
+    /// <summary>How long Redis may take to write all its data to dump.rdb (SAVE).</summary>
+    private static readonly TimeSpan SaveTimeout = TimeSpan.FromMinutes(15);
 
     public ServiceControllerStatus? Status(string name)
     {
@@ -58,9 +58,9 @@ internal sealed class WindowsServiceControl : IServiceControl
         }
     }
 
-    public void TurnOnAppendOnly(RedisServiceInfo service, IProgress<string> progress) =>
-        RedisProbe.TurnOnAppendOnly(service.Host, service.Port ?? 6379, service.Password, AppendOnlyRewriteTimeout, progress);
+    public long? KeyCount(RedisServiceInfo service) =>
+        RedisProbe.KeyCount(service.Host, service.Port ?? 6379, service.Password, TimeSpan.FromSeconds(5));
 
-    public void TurnOffAppendOnly(RedisServiceInfo service) =>
-        RedisProbe.TurnOffAppendOnly(service.Host, service.Port ?? 6379, service.Password);
+    public string? Save(RedisServiceInfo service) =>
+        RedisProbe.Save(service.Host, service.Port ?? 6379, service.Password, SaveTimeout);
 }

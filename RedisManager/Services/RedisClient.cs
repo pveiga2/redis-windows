@@ -67,6 +67,13 @@ internal sealed class RedisClient : IDisposable
         }
     }
 
+    /// <summary>Changes the time limit of reads and writes (a SAVE of much data takes a while).</summary>
+    public void SetTimeout(TimeSpan timeout)
+    {
+        _stream.ReadTimeout = (int)timeout.TotalMilliseconds;
+        _stream.WriteTimeout = (int)timeout.TotalMilliseconds;
+    }
+
     /// <summary>Sends one command and reads its reply.</summary>
     public RedisReply Execute(params string[] parts)
     {

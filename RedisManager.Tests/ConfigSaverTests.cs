@@ -289,45 +289,160 @@ public class ConfigSaverTests : IDisposable
         Assert.Single(Directory.GetFiles(_temp.Path, "dump.rdb.*.old"));
     }
 
+    private AppendOnlySeed Seed(SavePlan plan, bool saveMustSucceed = false)
+    {
+        var seed = new AppendOnlySeed(_temp.File("dump.rdb"), _temp.File("appendonlydir"), "appendonly.aof");
+        plan.SeedAppendOnly = seed;
+        plan.SaveMustSucceed = saveMustSucceed;
+        plan.SetAside = [seed.Folder];
+        _control.OnSave = () => File.WriteAllText(seed.Snapshot, "REDIS0012 saved data");
+        return seed;
+    }
+
     [Fact]
-    public void Turns_the_change_log_on_while_Redis_runs_before_stopping()
+    public void Starts_the_change_log_from_a_fresh_dump()
     {
         var plan = Plan();
-        plan.TurnOnAppendOnlyLive = true;
+        var seed = Seed(plan);
+        string? manifestAtStart = null;
+        _control.OnStart = _ =>
+        {
+            manifestAtStart = File.ReadAllText(Path.Combine(seed.Folder, "appendonly.aof.manifest"));
+            return new OperationResult("started");
+        };
+        var result = ConfigSaver.Apply(plan, _progress, _control);
+        Assert.Equal(["save", "stop", "start 127.0.0.1:6379"], _control.Calls);
+        Assert.Equal("file appendonly.aof.1.base.rdb seq 1 type b\n", manifestAtStart);
+        Assert.Equal("REDIS0012 saved data", File.ReadAllText(Path.Combine(seed.Folder, "appendonly.aof.1.base.rdb")));
+        Assert.Equal(2, Directory.GetFiles(seed.Folder).Length);
+        Assert.False(Directory.Exists(seed.Folder + ".new"));
+        Assert.True(File.Exists(seed.Snapshot));
+        Assert.Contains("Change log started from", result.Details);
+    }
+
+    [Fact]
+    public void An_old_change_log_folder_is_put_aside_not_mixed_in()
+    {
+        var plan = Plan();
+        var seed = Seed(plan);
+        Directory.CreateDirectory(seed.Folder);
+        File.WriteAllText(Path.Combine(seed.Folder, "temp-appendonly.aof.incr"), "");
         ConfigSaver.Apply(plan, _progress, _control);
-        Assert.Equal(["appendonly on", "stop", "start 127.0.0.1:6379"], _control.Calls);
+        var old = Assert.Single(Directory.GetDirectories(_temp.Path, "appendonlydir.*.old"));
+        Assert.True(File.Exists(Path.Combine(old, "temp-appendonly.aof.incr")));
+        Assert.Equal(["appendonly.aof.1.base.rdb", "appendonly.aof.manifest"],
+            Directory.GetFiles(seed.Folder).Select(f => Path.GetFileName(f)!).Order().ToArray());
     }
 
     [Fact]
-    public void Failed_change_log_switch_changes_nothing()
+    public void Without_a_dump_there_is_nothing_to_start_from()
     {
         var plan = Plan();
-        plan.TurnOnAppendOnlyLive = true;
-        _control.TurnOnAppendOnlyFails = new OperationFailedException("Redis could not write the change log (status: err).");
-        var ex = Fails(plan);
-        Assert.StartsWith("Nothing was changed: Redis could not write the change log", ex.Message);
-        Assert.Equal(["appendonly on", "appendonly off"], _control.Calls);
-        Assert.Equal(OldText, ConfigText);
+        var seed = Seed(plan);
+        _control.OnSave = null;
+        _control.KeysBefore = 0;
+        _control.KeysAfter = 0;
+        var result = ConfigSaver.Apply(plan, _progress, _control);
+        Assert.False(Directory.Exists(seed.Folder));
+        Assert.DoesNotContain("Change log started", result.Details);
     }
 
     [Fact]
-    public void Change_log_switch_needs_a_running_Redis()
+    public void Failed_save_without_snapshot_schedule_changes_nothing()
+    {
+        var plan = Plan();
+        Seed(plan, saveMustSucceed: true);
+        _control.SaveFails = "ERR disk full";
+        var ex = Fails(plan);
+        Assert.StartsWith("Nothing was changed: Redis could not save its data", ex.Message);
+        Assert.Contains("ERR disk full", ex.Message);
+        Assert.Equal(["save"], _control.Calls);
+        Assert.Equal(OldText, ConfigText);
+        Assert.Empty(Backups);
+    }
+
+    [Fact]
+    public void Failed_save_is_fine_when_Redis_is_empty()
+    {
+        var plan = Plan();
+        Seed(plan, saveMustSucceed: true);
+        _control.OnSave = null;
+        _control.SaveFails = "ERR no";
+        _control.KeysBefore = 0;
+        ConfigSaver.Apply(plan, _progress, _control);
+        Assert.Equal(NewText, ConfigText);
+    }
+
+    [Fact]
+    public void Failed_save_is_fine_when_stopping_saves_anyway()
+    {
+        var plan = Plan();
+        Seed(plan, saveMustSucceed: false);
+        _control.SaveFails = "ERR no";
+        ConfigSaver.Apply(plan, _progress, _control);
+        Assert.Equal(NewText, ConfigText);
+    }
+
+    [Fact]
+    public void Stopped_Redis_starts_the_change_log_from_its_last_dump()
     {
         _control.State = ServiceControllerStatus.Stopped;
         var plan = Plan();
-        plan.TurnOnAppendOnlyLive = true;
-        Assert.Contains("must be running", Fails(plan).Message);
-        Assert.Equal(OldText, ConfigText);
+        var seed = Seed(plan);
+        File.WriteAllText(seed.Snapshot, "REDIS0012 older data");
+        ConfigSaver.Apply(plan, _progress, _control);
+        Assert.Equal(["start 127.0.0.1:6379"], _control.Calls);
+        Assert.Equal("REDIS0012 older data", File.ReadAllText(Path.Combine(seed.Folder, "appendonly.aof.1.base.rdb")));
     }
 
     [Fact]
-    public void Change_log_switch_is_undone_when_the_stop_fails()
+    public void Redis_coming_back_empty_undoes_everything()
     {
         var plan = Plan();
-        plan.TurnOnAppendOnlyLive = true;
-        _control.StopFails = new OperationFailedException("did not stop");
-        Fails(plan);
-        Assert.Equal(["appendonly on", "stop", "appendonly off"], _control.Calls);
+        var seed = Seed(plan);
+        Directory.CreateDirectory(seed.Folder);
+        File.WriteAllText(Path.Combine(seed.Folder, "old.incr"), "x");
+        _control.KeysBefore = 1234;
+        _control.KeysAfter = 0;
+        var ex = Fails(plan);
+        Assert.Contains("so they were undone", ex.Message);
+        Assert.Contains("without any keys", ex.Details);
+        Assert.Contains("1,234", ex.Details);
+        Assert.Equal(OldText, ConfigText);
+        // The old change log folder is back; the one made here is kept aside.
+        Assert.True(File.Exists(Path.Combine(seed.Folder, "old.incr")));
+        var aside = Assert.Single(Directory.GetDirectories(_temp.Path, "appendonlydir.*.old"));
+        Assert.True(File.Exists(Path.Combine(aside, "appendonly.aof.manifest")));
+        Assert.Equal(["save", "stop", "start 127.0.0.1:6379", "stop", "start 127.0.0.1:6379"], _control.Calls);
+    }
+
+    [Fact]
+    public void Some_keys_expiring_during_the_restart_is_fine()
+    {
+        _control.KeysBefore = 1000;
+        _control.KeysAfter = 990;
+        ConfigSaver.Apply(Plan(), _progress, _control);
+        Assert.Equal(NewText, ConfigText);
+    }
+
+    [Fact]
+    public void Coming_back_empty_is_fine_when_the_settings_say_so()
+    {
+        var plan = Plan();
+        plan.MayStartEmpty = true;
+        _control.KeysBefore = 1000;
+        _control.KeysAfter = 0;
+        ConfigSaver.Apply(plan, _progress, _control);
+        Assert.Equal(NewText, ConfigText);
+    }
+
+    [Fact]
+    public void Unknown_key_count_does_not_block_the_save()
+    {
+        _control.KeysBefore = null;
+        _control.KeysAfter = 0;
+        ConfigSaver.Apply(Plan(), _progress, _control);
+        Assert.Equal(NewText, ConfigText);
     }
 
     [Fact]

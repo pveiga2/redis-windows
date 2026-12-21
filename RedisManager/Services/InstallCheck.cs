@@ -102,6 +102,8 @@ internal static class InstallCheck
             errors.Add($"Port {request.Port} is already used by the Redis service \"{portOwner.Name}\".");
         else if (context.ListeningPorts.Contains(request.Port))
             errors.Add($"Port {request.Port}: another program on this PC listens on it right now, so Redis could not start. Choose another port.");
+        else if (SettingsReview.PortWarning(request.Port) is { } portWarning)
+            warnings.Add(portWarning);
 
         CheckPath("config file", request.ConfigFile, errors);
         if (Path.IsPathRooted(request.ConfigFile))

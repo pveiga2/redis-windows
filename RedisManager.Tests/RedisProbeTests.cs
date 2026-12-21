@@ -66,7 +66,8 @@ public class RedisProbeTests
     {
         Assert.Equal(Health.NotResponding, RedisProbe.Check("127.0.0.1", ClosedPort(), null, TimeSpan.FromMilliseconds(500)));
         Assert.Null(RedisProbe.UsedDatabases("127.0.0.1", ClosedPort(), null, TimeSpan.FromMilliseconds(500)));
-        Assert.Null(RedisProbe.ConfigGet("127.0.0.1", ClosedPort(), null, "appendonly", TimeSpan.FromMilliseconds(500)));
+        Assert.Null(RedisProbe.KeyCount("127.0.0.1", ClosedPort(), null, TimeSpan.FromMilliseconds(500)));
+        Assert.Equal("Redis does not answer.", RedisProbe.Save("127.0.0.1", ClosedPort(), null, TimeSpan.FromMilliseconds(500)));
     }
 
     [Fact]
@@ -99,18 +100,33 @@ public class RedisProbeTests
     }
 
     [Fact]
-    public void Config_get()
+    public void Key_count_adds_up_all_databases()
     {
-        using var redis = new FakeRedis(_ => FakeRedis.Array("appendonly", "no"));
-        Assert.Equal("no", RedisProbe.ConfigGet("127.0.0.1", redis.Port, null, "appendonly", Timeout));
-        Assert.Equal(["CONFIG GET appendonly"], redis.Commands);
+        using var redis = new FakeRedis(_ => FakeRedis.Bulk("# Keyspace\r\ndb0:keys=12,expires=3,avg_ttl=0\r\ndb5:keys=1,expires=0,avg_ttl=0\r\n"));
+        Assert.Equal(13, RedisProbe.KeyCount("127.0.0.1", redis.Port, null, Timeout));
+        Assert.Equal(["INFO keyspace"], redis.Commands);
+    }
+
+    [Theory]
+    [InlineData("# Keyspace\r\n", 0)]
+    [InlineData("db0:keys=3000000000,expires=0,avg_ttl=0\r\n", 3000000000)]
+    [InlineData("db0:expires=1,keys=7\r\ndb1:keys=x\r\nkeys=99\r\n", 7)]
+    public void Parses_key_counts(string info, long expected) =>
+        Assert.Equal(expected, RedisProbe.ParseKeyCount(info));
+
+    [Fact]
+    public void Save()
+    {
+        using var redis = new FakeRedis(_ => FakeRedis.Status("OK"));
+        Assert.Null(RedisProbe.Save("127.0.0.1", redis.Port, null, Timeout));
+        Assert.Equal(["SAVE"], redis.Commands);
     }
 
     [Fact]
-    public void Renamed_CONFIG_gives_no_answer()
+    public void Failed_save_says_why()
     {
-        using var redis = new FakeRedis(_ => FakeRedis.Error("ERR unknown command 'CONFIG', with args beginning with: 'GET' 'appendonly' "));
-        Assert.Null(RedisProbe.ConfigGet("127.0.0.1", redis.Port, null, "appendonly", Timeout));
+        using var redis = new FakeRedis(_ => FakeRedis.Error("ERR Background save already in progress"));
+        Assert.Equal("ERR Background save already in progress", RedisProbe.Save("127.0.0.1", redis.Port, null, Timeout));
     }
 
     [Fact]
@@ -121,66 +137,6 @@ public class RedisProbeTests
         Assert.Equal("1", info["aof_enabled"]);
         Assert.Equal("ok", info["rdb_last_bgsave_status"]);
         Assert.Equal(3, info.Count);
-    }
-
-    /// <summary>A Redis whose change-log rewrite takes <paramref name="busyPolls"/> INFO calls and then ends with <paramref name="status"/>.</summary>
-    private static FakeRedis RewritingRedis(int busyPolls, string status = "ok", string? setError = null)
-    {
-        var polls = 0;
-        return new FakeRedis(c =>
-        {
-            if (c[0] == "CONFIG")
-                return setError != null ? FakeRedis.Error(setError) : FakeRedis.Status("OK");
-            var busy = polls++ < busyPolls;
-            return FakeRedis.Bulk($"# Persistence\r\naof_enabled:1\r\naof_rewrite_in_progress:{(busy ? 1 : 0)}\r\naof_rewrite_scheduled:0\r\naof_last_bgrewrite_status:{status}\r\n");
-        });
-    }
-
-    private static void TurnOn(FakeRedis redis, TimeSpan maxWait)
-    {
-        using var client = RedisClient.Connect("127.0.0.1", redis.Port, Timeout)!;
-        RedisProbe.TurnOnAppendOnly(client, maxWait, new Progress<string>(), TimeSpan.FromMilliseconds(10));
-    }
-
-    [Fact]
-    public void Turning_on_the_change_log_waits_until_Redis_has_written_it()
-    {
-        using var redis = RewritingRedis(busyPolls: 3);
-        TurnOn(redis, Timeout);
-        Assert.Equal("CONFIG SET appendonly yes", redis.Commands[0]);
-        Assert.Equal(5, redis.Commands.Count); // CONFIG SET, 3 busy INFO, 1 done
-    }
-
-    [Fact]
-    public void Turning_on_the_change_log_reports_a_failed_rewrite()
-    {
-        using var redis = RewritingRedis(busyPolls: 1, status: "err");
-        var ex = Assert.Throws<OperationFailedException>(() => TurnOn(redis, Timeout));
-        Assert.Contains("could not write the change log", ex.Message);
-    }
-
-    [Fact]
-    public void Turning_on_the_change_log_reports_a_refusal()
-    {
-        using var redis = RewritingRedis(busyPolls: 0, setError: "ERR unknown command 'CONFIG'");
-        var ex = Assert.Throws<OperationFailedException>(() => TurnOn(redis, Timeout));
-        Assert.Contains("refused", ex.Message);
-    }
-
-    [Fact]
-    public void Turning_on_the_change_log_gives_up_after_the_time_limit()
-    {
-        using var redis = RewritingRedis(busyPolls: int.MaxValue);
-        var ex = Assert.Throws<OperationFailedException>(() => TurnOn(redis, TimeSpan.FromMilliseconds(100)));
-        Assert.Contains("still writing", ex.Message);
-    }
-
-    [Fact]
-    public void Turning_off_the_change_log()
-    {
-        using var redis = new FakeRedis(_ => FakeRedis.Status("OK"));
-        Assert.True(RedisProbe.TurnOffAppendOnly("127.0.0.1", redis.Port, null));
-        Assert.Equal(["CONFIG SET appendonly no"], redis.Commands);
     }
 }
 

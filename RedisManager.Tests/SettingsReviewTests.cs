@@ -13,7 +13,7 @@ public class SettingsReviewTests : IDisposable
     private const string Conf =
         "bind 127.0.0.1 -::1\nport 6379\nmaxmemory 1gb\nmaxmemory-policy allkeys-lru\nsave 3600 1 300 100 60 10000\nappendonly no\nrequirepass Current-Password-1\nmaxclients 1000\n";
 
-    private EditorContext Context(string conf = Conf, IReadOnlyList<int>? used = null, bool configWorks = true,
+    private EditorContext Context(string conf = Conf, IReadOnlyList<int>? used = null,
         bool portOnCommandLine = false, ServiceKind kind = ServiceKind.RedisService, int? servicePort = null,
         IReadOnlyList<OtherService>? others = null, ICollection<int>? listening = null, long totalMemory = 16L << 30)
     {
@@ -28,7 +28,7 @@ public class SettingsReviewTests : IDisposable
             Port = servicePort ?? 6379,
             Password = "Current-Password-1"
         };
-        return EditorContext.Create(service, Encoding.UTF8.GetBytes(conf), others ?? [], listening ?? [], totalMemory, used ?? [], configWorks);
+        return EditorContext.Create(service, Encoding.UTF8.GetBytes(conf), others ?? [], listening ?? [], totalMemory, used ?? []);
     }
 
     private static EditorInput Input(RedisSettings s) => new()
@@ -227,66 +227,107 @@ public class SettingsReviewTests : IDisposable
     }
 
     [Fact]
-    public void Change_log_is_turned_on_live_when_CONFIG_works()
+    public void Change_log_is_started_from_a_fresh_dump()
     {
-        var context = Context(used: [0], configWorks: true);
+        var context = Context(used: [0]);
         var s = WithLog(context);
-        Assert.Null(SettingsReview.AppendOnlyProblem(context, context.Original, s));
-        Assert.Contains(SettingsReview.Check(context, s, Input(s)).Warnings, w => w.Contains("takes a while"));
+        var result = SettingsReview.Check(context, s, Input(s));
+        Assert.True(result.Ok);
+        Assert.Contains(result.Warnings, w => w.Contains("fresh dump.rdb"));
         var plan = SettingsReview.Plan(context, s);
-        Assert.True(plan.TurnOnAppendOnlyLive);
-        Assert.Empty(plan.SetAside);
+        var seed = Assert.IsType<AppendOnlySeed>(plan.SeedAppendOnly);
+        Assert.Equal(_temp.File("dump.rdb"), seed.Snapshot);
+        Assert.Equal(_temp.File("appendonlydir"), seed.Folder);
+        Assert.Equal("appendonly.aof", seed.FileName);
+        Assert.Equal([_temp.File("appendonlydir")], plan.SetAside);
+        Assert.False(plan.SaveMustSucceed);
+        Assert.False(plan.MayStartEmpty);
+        Assert.True(plan.NeedsStopFirst);
+        Assert.Contains(plan.Changes, c => c.NeedsStopFirst);
         Assert.Contains("appendonly yes", Encoding.UTF8.GetString(plan.NewBytes));
     }
 
     [Fact]
-    public void Change_log_is_blocked_when_CONFIG_is_renamed_and_Redis_holds_data()
+    public void Change_log_uses_the_file_names_from_redis_conf()
     {
-        var context = Context(used: [0], configWorks: false);
-        var s = WithLog(context);
-        var result = SettingsReview.Check(context, s, Input(s));
-        Assert.Contains(result.Errors, e => e.Contains("EMPTY") && e.Contains("CONFIG"));
+        var context = Context(Conf + "dbfilename data.rdb\nappenddirname aof\nappendfilename \"log.aof\"\n");
+        var seed = SettingsReview.Plan(context, WithLog(context)).SeedAppendOnly!;
+        Assert.Equal(_temp.File("data.rdb"), seed.Snapshot);
+        Assert.Equal(_temp.File("aof"), seed.Folder);
+        Assert.Equal("log.aof.1.base.rdb", seed.BaseFileName);
+        Assert.Equal("file log.aof.1.base.rdb seq 1 type b\n", seed.Manifest);
     }
 
     [Fact]
-    public void Change_log_is_fine_without_CONFIG_when_Redis_holds_no_data()
+    public void Without_a_snapshot_schedule_the_save_before_the_stop_must_work()
     {
-        var context = Context(used: [], configWorks: false);
-        Directory.CreateDirectory(_temp.File("appendonlydir"));
-        var s = WithLog(context);
-        Assert.True(SettingsReview.Check(context, s, Input(s)).Ok);
-        var plan = SettingsReview.Plan(context, s);
-        Assert.False(plan.TurnOnAppendOnlyLive);
-        Assert.Equal([_temp.File("appendonlydir")], plan.SetAside);
+        var context = Context(Conf.Replace("save 3600 1 300 100 60 10000", "save \"\""));
+        var plan = SettingsReview.Plan(context, WithLog(context));
+        Assert.True(plan.SaveMustSucceed);
     }
 
     [Fact]
-    public void Change_log_while_stopped_is_blocked_when_a_snapshot_exists()
+    public void Change_log_needs_a_known_data_folder()
     {
-        var context = Context(configWorks: false);
-        context.UsedDatabases = null;
-        _temp.Write("dump.rdb", "data");
+        var context = Context();
+        context.Service.DataFolder = null;
         var s = WithLog(context);
-        Assert.Contains(SettingsReview.Check(context, s, Input(s)).Errors, e => e.Contains("start the service first"));
+        Assert.Contains(SettingsReview.Check(context, s, Input(s)).Errors, e => e.Contains("data folder") && e.Contains("start empty"));
+        Assert.Null(SettingsReview.Plan(context, s).SeedAppendOnly);
     }
 
     [Fact]
-    public void Change_log_while_stopped_is_fine_without_a_snapshot()
+    public void Change_log_already_on_needs_no_seed()
     {
-        var context = Context(configWorks: false);
-        context.UsedDatabases = null;
-        var s = WithLog(context);
-        Assert.True(SettingsReview.Check(context, s, Input(s)).Ok);
-    }
-
-    [Fact]
-    public void Change_log_already_on_needs_no_switch()
-    {
-        var context = Context(Conf.Replace("appendonly no", "appendonly yes"), used: [0], configWorks: false);
+        var context = Context(Conf.Replace("appendonly no", "appendonly yes"), used: [0]);
         var s = context.Original.Clone();
         s.MaxClients = 50;
         Assert.True(SettingsReview.Check(context, s, Input(s)).Ok);
-        Assert.False(SettingsReview.Plan(context, s).TurnOnAppendOnlyLive);
+        var plan = SettingsReview.Plan(context, s);
+        Assert.Null(plan.SeedAppendOnly);
+        Assert.Empty(plan.SetAside);
+    }
+
+    [Fact]
+    public void Turning_saving_off_lets_Redis_start_empty_and_puts_the_dump_aside()
+    {
+        var context = Context(used: [0]);
+        var s = context.Original.Clone();
+        s.Persistence = Persistence.None;
+        Assert.Contains(SettingsReview.Check(context, s, Input(s)).Warnings, w => w.Contains("starts empty"));
+        var plan = SettingsReview.Plan(context, s);
+        Assert.True(plan.MayStartEmpty);
+        Assert.Null(plan.SeedAppendOnly);
+        Assert.Equal([_temp.File("dump.rdb")], plan.SetAside);
+        Assert.True(plan.NeedsStopFirst);
+    }
+
+    [Theory]
+    [InlineData(80, "below 1024")]
+    [InlineData(1023, "below 1024")]
+    [InlineData(1024, null)]
+    [InlineData(6379, null)]
+    [InlineData(49151, null)]
+    [InlineData(49152, "at random")]
+    [InlineData(65535, "at random")]
+    public void Port_warning(int port, string? expected)
+    {
+        var warning = SettingsReview.PortWarning(port);
+        if (expected == null)
+            Assert.Null(warning);
+        else
+            Assert.Contains(expected, warning);
+    }
+
+    [Fact]
+    public void Port_80_is_allowed_with_a_warning()
+    {
+        var context = Context();
+        var s = context.Original.Clone();
+        s.Port = 80;
+        var result = SettingsReview.Check(context, s, Input(s));
+        Assert.True(result.Ok);
+        Assert.Contains(result.Warnings, w => w.Contains("Port 80 is below 1024"));
     }
 
     [Fact]
@@ -368,11 +409,12 @@ public class SettingsReviewTests : IDisposable
     }
 
     [Fact]
-    public void Restoring_a_backup_with_the_change_log_on_switches_it_live()
+    public void Restoring_a_backup_with_the_change_log_on_starts_it_from_the_dump()
     {
-        var context = Context(used: [0], configWorks: true);
+        var context = Context(used: [0]);
         var plan = SettingsReview.RestorePlan(context, Encoding.UTF8.GetBytes(Conf.Replace("appendonly no", "appendonly yes")), "b", DateTime.Now);
-        Assert.True(plan.TurnOnAppendOnlyLive);
+        Assert.NotNull(plan.SeedAppendOnly);
+        Assert.True(plan.NeedsStopFirst);
     }
 
     [Theory]

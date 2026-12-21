@@ -857,16 +857,10 @@ internal sealed class MainForm : Form
         {
             var listening = await Task.Run(ServiceSetup.ListeningPorts);
             // Which databases hold data, so the editor can stop a too-low "databases".
-            List<int>? usedDatabases = null;
-            var configCommandWorks = false;
-            if (service.IsRunning && service.Port is int port)
-            {
-                usedDatabases = await Task.Run(() => RedisProbe.UsedDatabases(service.Host, port, service.Password, TimeSpan.FromSeconds(1)));
-                // Whether CONFIG works (it is renamed in some redis.conf files): needed
-                // to turn on the change log without losing data.
-                configCommandWorks = await Task.Run(() => RedisProbe.ConfigGet(service.Host, port, service.Password, "appendonly", TimeSpan.FromSeconds(1))) != null;
-            }
-            using var editor = new ConfigEditorForm(service, _services, listening, usedDatabases, configCommandWorks);
+            var usedDatabases = service.IsRunning && service.Port is int port
+                ? await Task.Run(() => RedisProbe.UsedDatabases(service.Host, port, service.Password, TimeSpan.FromSeconds(1)))
+                : null;
+            using var editor = new ConfigEditorForm(service, _services, listening, usedDatabases);
             if (editor.ShowDialog(this) != DialogResult.OK || editor.Plan == null)
                 return;
             plan = editor.Plan;

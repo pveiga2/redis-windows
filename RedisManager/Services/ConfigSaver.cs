@@ -35,23 +35,19 @@ internal static class ConfigSaver
             throw new OperationFailedException(
                 "Nothing was changed: these settings can only be changed together with a restart (the service reads the address, port and password from redis.conf to stop Redis, and old data files can only be put aside while Redis is stopped).");
 
-        // 1. Change log on, while Redis still runs with its data.
-        var appendOnlyTurnedOn = false;
-        if (plan.TurnOnAppendOnlyLive)
+        // 1. While Redis still runs: how many keys it holds (to check it
+        // doesn't come back empty), and, before the change log is started
+        // from dump.rdb, a fresh dump.rdb.
+        long? keysBefore = null;
+        if (wasRunning && plan.Restart)
+            keysBefore = control.KeyCount(service);
+        if (wasRunning && plan.SeedAppendOnly != null)
         {
-            if (!wasRunning)
+            progress.Report("Redis is saving all its data to dump.rdb...");
+            var saveProblem = control.Save(service);
+            if (saveProblem != null && plan.SaveMustSucceed && keysBefore != 0)
                 throw new OperationFailedException(
-                    $"Nothing was changed: {service.Name} must be running to turn on the change log without losing data. Start it, then save again.");
-            try
-            {
-                control.TurnOnAppendOnly(service, progress);
-                appendOnlyTurnedOn = true;
-            }
-            catch (Exception ex)
-            {
-                TryTurnOffAppendOnly(control, service);
-                throw new OperationFailedException($"Nothing was changed: {Describe(ex)}", (ex as OperationFailedException)?.Details);
-            }
+                    $"Nothing was changed: Redis could not save its data before turning on the change log ({saveProblem}). Without that save, the data in Redis would be lost.");
         }
 
         // Undoes what was done so far, for the "nothing was changed" errors below.
@@ -60,8 +56,6 @@ internal static class ConfigSaver
         {
             if (stopped)
                 TryStart(control, service, progress); // starts with the unchanged redis.conf
-            else if (appendOnlyTurnedOn)
-                TryTurnOffAppendOnly(control, service);
         }
 
         // 2. Stop, with the settings Redis runs with now: RedisService reads
@@ -96,6 +90,7 @@ internal static class ConfigSaver
 
         // 4. Old data files out of the way, then the new file and command line.
         var setAside = new List<KeyValuePair<string, string>>();
+        string? seeded = null;
         string? oldImagePath = null;
         try
         {
@@ -107,6 +102,12 @@ internal static class ConfigSaver
                     progress.Report($"Putting {Path.GetFileName(path)} aside as {Path.GetFileName(target)}...");
                     setAside.Add(new KeyValuePair<string, string>(path, target));
                 }
+            }
+            if (plan.SeedAppendOnly is { } seed && File.Exists(seed.Snapshot))
+            {
+                progress.Report($"Starting the change log from {Path.GetFileName(seed.Snapshot)}...");
+                SeedAppendOnly(seed);
+                seeded = seed.Folder;
             }
             progress.Report("Writing redis.conf...");
             WriteKeepingPermissions(plan.ConfigFile, plan.NewBytes);
@@ -120,7 +121,7 @@ internal static class ConfigSaver
         {
             // Half-written change: put the old file, command line and data files back.
             var restoreError = TryRestore(plan.ConfigFile, plan.OriginalBytes, service, oldImagePath, control);
-            var notBack = PutBack(setAside);
+            var notBack = PutBack(setAside, seeded);
             if (restoreError == null)
                 UndoBeforeWrite();
             throw new OperationFailedException(
@@ -136,15 +137,14 @@ internal static class ConfigSaver
         var details = (plan.RestoredFrom != null ? $"Restored from {plan.RestoredFrom}.\r\n" : "") +
                       $"Backup of the previous redis.conf: {backup}\r\n" +
                       string.Concat(setAside.Select(p => $"Put aside (Redis must not load it with the new settings): {p.Key} -> {p.Value}\r\n")) +
+                      (seeded != null ? $"Change log started from {plan.SeedAppendOnly!.Snapshot}: {seeded}\r\n" : "") +
                       $"\r\nChanged:\r\n{changeList}";
 
         if (!plan.Restart)
         {
             return new OperationResult(
                 wasRunning
-                    ? appendOnlyTurnedOn
-                        ? "Settings saved. The change log is on now; the other settings apply once the service is restarted."
-                        : "Settings saved. Redis keeps using the old ones until the service is restarted."
+                    ? "Settings saved. Redis keeps using the old ones until the service is restarted."
                     : "Settings saved. Redis uses them when the service starts.",
                 null, details);
         }
@@ -169,6 +169,15 @@ internal static class ConfigSaver
             failure = Describe(ex);
         }
 
+        // Redis answers; check it didn't come up empty (a key or two may
+        // expire during the restart, so only "none at all" counts).
+        if (failure == null && keysBefore > 0 && !plan.MayStartEmpty)
+        {
+            var keysAfter = control.KeyCount(updated);
+            if (keysAfter == 0)
+                failure = $"Redis started without any keys; before the restart it had {keysBefore:N0}.";
+        }
+
         if (failure == null)
         {
             return new OperationResult(
@@ -188,7 +197,7 @@ internal static class ConfigSaver
             // Reported below through the start result.
         }
         var restoreFailure = TryRestore(plan.ConfigFile, plan.OriginalBytes, service, oldImagePath, control);
-        var dataNotBack = PutBack(setAside);
+        var dataNotBack = PutBack(setAside, seeded);
         var report =
             $"What went wrong: {failure}\r\n" +
             (startDetails != null ? startDetails + "\r\n" : "") +
@@ -247,12 +256,6 @@ internal static class ConfigSaver
         catch (Exception) { /* the caller reports the original error */ }
     }
 
-    private static void TryTurnOffAppendOnly(IServiceControl control, RedisServiceInfo service)
-    {
-        try { control.TurnOffAppendOnly(service); }
-        catch (Exception) { /* Redis keeps the log on until its next restart; harmless */ }
-    }
-
     /// <summary>Puts the previous file and command line back; returns what failed, or null.</summary>
     private static string? TryRestore(string configFile, byte[] original, RedisServiceInfo service, string? oldImagePath, IServiceControl control)
     {
@@ -295,10 +298,19 @@ internal static class ConfigSaver
         return target;
     }
 
-    /// <summary>Moves set-aside files back where nothing took their place; returns a note about the others, or null.</summary>
-    private static string? PutBack(List<KeyValuePair<string, string>> setAside)
+    /// <summary>
+    /// Undoes <see cref="SeedAppendOnly"/> (the change log made here is put
+    /// aside, not deleted) and moves set-aside files back where nothing took
+    /// their place; returns a note about what couldn't be, or null.
+    /// </summary>
+    private static string? PutBack(List<KeyValuePair<string, string>> setAside, string? seeded)
     {
         var notes = new List<string>();
+        if (seeded != null)
+        {
+            try { SetAside(seeded); }
+            catch (Exception ex) { notes.Add($"The change log made from dump.rdb, {seeded}, could not be put aside: {ErrorText.Describe(ex)}"); }
+        }
         foreach (var pair in Enumerable.Reverse(setAside))
         {
             try
@@ -316,6 +328,27 @@ internal static class ConfigSaver
             }
         }
         return notes.Count == 0 ? null : string.Join("\r\n", notes);
+    }
+
+    /// <summary>
+    /// Starts the change log from dump.rdb, without Redis: a new change log
+    /// folder holding a copy of dump.rdb as its base file and Redis's list of
+    /// files (the manifest). Redis loads the base file at start, as it loads a
+    /// change log it wrote itself (aof-use-rdb-preamble), then logs new changes.
+    /// The folder must not exist yet (an old one is put aside first).
+    /// </summary>
+    public static void SeedAppendOnly(AppendOnlySeed seed)
+    {
+        if (Directory.Exists(seed.Folder) || File.Exists(seed.Folder))
+            throw new IOException($"{seed.Folder} already exists.");
+        var temp = seed.Folder + ".new";
+        if (Directory.Exists(temp))
+            Directory.Delete(temp, recursive: true);
+        Directory.CreateDirectory(temp);
+        File.Copy(seed.Snapshot, Path.Combine(temp, seed.BaseFileName));
+        File.WriteAllText(Path.Combine(temp, seed.ManifestFileName), seed.Manifest, new System.Text.UTF8Encoding(false));
+        // Complete or not there at all.
+        Directory.Move(temp, seed.Folder);
     }
 
     private static RedisServiceInfo WithConnection(RedisServiceInfo service, string host, int port, string? password) => new()

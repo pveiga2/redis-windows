@@ -35,10 +35,21 @@ internal sealed class SavePlan
     public string? RestoredFrom { get; set; }
 
     /// <summary>
-    /// Turn the change log on with CONFIG SET while Redis still runs, before
-    /// redis.conf says "appendonly yes" (else Redis would start empty).
+    /// Set when the change log (append-only file) is turned on. Started with
+    /// "appendonly yes" and no change log yet, Redis ignores dump.rdb and
+    /// starts empty; so while Redis is stopped, the change log is started
+    /// from the dump.rdb Redis has just written.
     /// </summary>
-    public bool TurnOnAppendOnlyLive { get; set; }
+    public AppendOnlySeed? SeedAppendOnly { get; set; }
+
+    /// <summary>
+    /// Redis has no snapshot schedule now (save ""), so stopping it doesn't
+    /// write dump.rdb: the SAVE before the stop must work, or nothing is changed.
+    /// </summary>
+    public bool SaveMustSucceed { get; set; }
+
+    /// <summary>The new settings empty Redis on purpose (saving turned off): Redis may come back without keys.</summary>
+    public bool MayStartEmpty { get; set; }
 
     /// <summary>
     /// Data files Redis must not load with the new settings (an old dump.rdb
@@ -47,5 +58,26 @@ internal sealed class SavePlan
     /// </summary>
     public List<string> SetAside { get; set; } = [];
 
-    public bool NeedsStopFirst => Changes.Any(c => c.NeedsStopFirst) || NewCommandLinePort != null || SetAside.Count > 0;
+    public bool NeedsStopFirst => Changes.Any(c => c.NeedsStopFirst) || NewCommandLinePort != null || SetAside.Count > 0 || SeedAppendOnly != null;
+}
+
+/// <summary>Where the change log goes and what it starts from.</summary>
+internal sealed class AppendOnlySeed(string snapshot, string folder, string fileName)
+{
+    /// <summary>dump.rdb (redis.conf "dbfilename" in the data folder).</summary>
+    public string Snapshot { get; } = snapshot;
+    /// <summary>The change log folder (redis.conf "appenddirname" in the data folder).</summary>
+    public string Folder { get; } = folder;
+    /// <summary>The change log's base name (redis.conf "appendfilename"), such as appendonly.aof.</summary>
+    public string FileName { get; } = fileName;
+
+    /// <summary>The first file of the change log: a copy of dump.rdb.</summary>
+    public string BaseFileName => FileName + ".1.base.rdb";
+    public string ManifestFileName => FileName + ".manifest";
+
+    /// <summary>
+    /// Redis's list of change log files (since Redis 7): one base file in
+    /// snapshot format. Redis adds the file for new changes when it starts.
+    /// </summary>
+    public string Manifest => $"file {BaseFileName} seq 1 type b\n";
 }

@@ -72,14 +72,13 @@ internal sealed class ConfigEditorForm : Form
     public SavePlan? Plan { get; private set; }
 
     /// <param name="usedDatabases">The database numbers that hold keys now, or null if Redis couldn't be asked.</param>
-    /// <param name="configCommandWorks">Redis answers CONFIG GET, so the change log can be turned on without losing data.</param>
     public ConfigEditorForm(RedisServiceInfo service, IReadOnlyList<RedisServiceInfo> allServices, HashSet<int> listeningPorts,
-        List<int>? usedDatabases, bool configCommandWorks)
+        List<int>? usedDatabases)
     {
         _service = service;
         var others = allServices.Where(s => !s.Name.Equals(service.Name, StringComparison.OrdinalIgnoreCase)).Select(OtherService.From).ToList();
         _context = EditorContext.Create(service, File.ReadAllBytes(service.ConfigFile!), others, listeningPorts,
-            NativeMethods.TotalPhysicalMemory(), usedDatabases, configCommandWorks);
+            NativeMethods.TotalPhysicalMemory(), usedDatabases);
         _original = _context.Original;
         _portMode = _context.PortMode;
         _totalMemory = _context.TotalMemory;
@@ -832,7 +831,9 @@ internal sealed class ConfigEditorForm : Form
         var restoredFile = RedisConfigFile.Parse(bytes);
         var problem = restoredFile.Problems() is { Count: > 0 } lines
             ? "This backup has lines with quotes Redis can't read, so Redis would not start with it: " + string.Join("; ", lines) + "."
-            : SettingsReview.AppendOnlyProblem(_context, _original, RedisSettings.Read(restoredFile));
+            : !_original.AppendOnly && RedisSettings.Read(restoredFile).AppendOnly && plan.SeedAppendOnly == null
+                ? "It turns on the change log, and the data folder of this service is unknown, so Redis Manager can't start the log from the saved data. Redis would start empty."
+                : null;
         if (problem != null)
         {
             MessageBox.Show(this, "This backup can't be restored now. " + problem, "Restore a backup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
