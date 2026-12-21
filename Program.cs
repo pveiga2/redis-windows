@@ -132,7 +132,7 @@ class Program
 
             if (account != null && OperatingSystem.IsWindows())
             {
-                GrantServiceAccess(account, Path.GetFullPath(options.ConfigFilePath), dataDirectory, logDirectory);
+                GrantServiceAccess(account, options.ServiceName, exePath, Path.GetFullPath(options.ConfigFilePath), dataDirectory, logDirectory, options.LogName ?? options.ServiceName);
             }
             if (OperatingSystem.IsWindows())
             {
@@ -217,10 +217,11 @@ class Program
     /// redis.conf), the folder of redis.conf's "logfile", and --log-dir.
     /// Relative paths in redis.conf are resolved the way Redis does: "dir"
     /// against the program folder (the service's working directory) and
-    /// "logfile" against the data folder.
+    /// "logfile" against the data folder. Then check everything the service
+    /// uses, the program folder included, and grant what is still missing.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static void GrantServiceAccess(string account, string configFile, string? dataDirectory, string? logDirectory)
+    private static void GrantServiceAccess(string account, string serviceName, string exePath, string configFile, string? dataDirectory, string? logDirectory, string logName)
     {
         FolderPermissions.GrantRead(configFile, account);
         Console.WriteLine($"Granted {account} read access to {configFile}");
@@ -232,15 +233,53 @@ class Program
             ?? (conf.Dir != null ? RedisConfiguration.FromRedisPath(conf.Dir, programFolder) : programFolder);
         GrantFolder(account, dataFolder, "data", "--dir or redis.conf 'dir'", programFolder);
 
+        string? logFile = null;
         if (!string.IsNullOrEmpty(conf.LogFile) && dataFolder != null)
         {
-            var logFile = RedisConfiguration.FromRedisPath(conf.LogFile, dataFolder);
+            logFile = RedisConfiguration.FromRedisPath(conf.LogFile, dataFolder);
             GrantFolder(account, logFile != null ? Path.GetDirectoryName(logFile) : null, "Redis logfile", "redis.conf 'logfile'", programFolder);
         }
 
         if (logDirectory != null)
         {
             GrantFolder(account, logDirectory, "log", "--log-dir", programFolder);
+        }
+
+        CheckServiceAccess(account, serviceName, new ServiceFiles
+        {
+            ProgramFolder = programFolder,
+            ServiceExe = exePath,
+            ConfigFile = configFile,
+            DataFolder = dataFolder,
+            LogFolder = logDirectory,
+            LogName = logName,
+            RedisLogFile = logFile
+        });
+    }
+
+    /// <summary>
+    /// Most folders let every account read and run programs, but one with
+    /// restricted permissions keeps the service from starting ("access
+    /// denied"), and files left by another account can't be replaced. Adds
+    /// only what is missing and warns about what can't be granted.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckServiceAccess(string account, string serviceName, ServiceFiles files)
+    {
+        try
+        {
+            var identity = ServiceAccount.Resolve(account, serviceName, serviceSid: false, WindowsPermissions.LookUpSid);
+            var report = AccessCheck.Fix(files, identity, WindowsPermissions.Instance, Console.WriteLine);
+            foreach (var item in report.Items.Where(i => i.State != AccessState.Ok))
+            {
+                Console.WriteLine($"Warning: {item.Describe(identity)}");
+                if (item.WhyNotFixed != null)
+                    Console.WriteLine($"  {item.WhyNotFixed}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Warning: cannot check the folder permissions of {account}: {ex.Message}");
         }
     }
 
