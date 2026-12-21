@@ -1,0 +1,19 @@
+Redis for Windows (https://github.com/pveiga2/redis-windows)
+
+This project started as a fork of redis-windows and would not have been
+possible without the inspiration and groundwork of the redis-windows team:
+
+  redis-windows, https://github.com/redis-windows/redis-windows
+  Licensed under the Apache License, Version 2.0
+
+The files taken from it have been changed since December 2026: the build, the
+Windows service wrapper (RedisService), the documentation and the workflows.
+The git history shows every change; the starting point is commit
+06e61ab of redis-windows.
+
+The Apache License 2.0 (LICENSE) covers this project's own files. The Redis
+programs, the DLLs and the other third-party parts of a release are under
+their own licenses: see THIRD-PARTY-NOTICES.md.
+
+Not affiliated with, endorsed by, or sponsored by Redis Ltd or the
+redis-windows team.

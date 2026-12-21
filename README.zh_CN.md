@@ -4,8 +4,11 @@
 
 基于官方 Redis 源码编译的 Windows 版本。
 
+> [!NOTE]
+> **本项目建立在 [redis-windows](https://github.com/redis-windows/redis-windows) 团队的工作之上。** 本项目最初 fork 自他们的仓库。没有他们的启发和奠基工作（基于 MSYS2 的 Redis 自动化构建、打包以及最初的 `RedisService`），就不会有本项目。衷心感谢！详见[致谢](#致谢)。
+
 > [!WARNING]
-> **非官方构建，不提供任何担保，不声明适用于生产环境。** 本项目的所有内容均按“原样”（AS IS）提供，依据 [Apache License 2.0](LICENSE)，不附带任何明示或暗示的担保或条件。维护者不声明这些构建适用于生产环境或任何其他用途，也不对使用它们造成的任何损失或损害承担责任或义务。无论是否用于生产环境，使用与否均由您自行决定并自担风险。详见[免责声明](#免责声明)。
+> **非官方构建，不提供任何担保，不声明适用于生产环境。** 本项目的所有内容均按“原样”（AS IS）提供，不附带任何明示或暗示的担保或条件。维护者不声明这些构建适用于生产环境或任何其他用途，也不对使用它们造成的任何损失或损害承担责任或义务。无论是否用于生产环境，使用与否均由您自行决定并自担风险。详见[免责声明](#免责声明)。
 
 ## 快速开始
 
@@ -145,11 +148,17 @@ redis-server.exe /cygdrive/c/config/redis.conf
 
 ## 致谢
 
-本仓库 fork 自 [redis-windows](https://github.com/redis-windows/redis-windows)，建立在原维护者的工作之上。代码注释和提示信息已翻译为英文。衷心感谢！
+**[redis-windows](https://github.com/redis-windows/redis-windows) 团队。** 没有他们，就不会有本项目。他们实现了使用 MSYS2 自动构建 Windows 版 Redis，完成了打包，编写了最初的 `RedisService`，并以 Apache License 2.0 许可证全部开源。本项目最初 fork 自他们的仓库，至今仍建立在这些奠基工作之上。如果本项目对您有帮助，也请为[他们的项目](https://github.com/redis-windows/redis-windows)点一个 star。衷心感谢！
+
+同时感谢 [Redis](https://github.com/redis/redis)、[MSYS2](https://www.msys2.org)、[Cygwin](https://cygwin.com)、[OpenSSL](https://openssl-library.org)、[GCC](https://gcc.gnu.org) 和 [.NET](https://github.com/dotnet/dotnet) 的开发者。
+
+## 许可证
+
+本仓库自身的文件、`RedisService.exe` 和 `RedisManager.exe` 采用 [Apache License 2.0](LICENSE)（参见 [NOTICE](NOTICE)）。Redis 程序及其配置文件适用 Redis 自己的许可证（RSALv2、SSPLv1 或 AGPLv3，由您选择）；本项目依据 AGPLv3 分发经少量修改的 Redis 程序。DLL、.NET 运行时及其他第三方组件适用各自的许可证。详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)（英文）；完整的许可证文本位于压缩包的 `licenses` 文件夹中。
 
 ## 免责声明
 
-本项目与 Redis Ltd. 无关，未获其认可或赞助。这些不是 Redis 官方发布版本，Redis Ltd. 不支持在 Windows 上运行 Redis。本仓库的许可证（Apache License 2.0）仅适用于本仓库内容，不适用于官方 Redis 项目；Redis 本身适用其自己的许可证。
+本项目与 Redis Ltd. 无关，未获其认可或赞助。这些不是 Redis 官方发布版本，Redis Ltd. 不支持在 Windows 上运行 Redis。Apache License 2.0 仅适用于本仓库自身的文件，不适用于 Redis；Redis 适用其自己的许可证（参见[许可证](#许可证)）。Redis 是 Redis Ltd. 的注册商标，其相关权利均归 Redis Ltd. 所有。
 
 **不提供担保，不承担责任。** 本仓库及其发布版本中的所有内容（源代码、脚本、程序、配置文件、文档和配置指南）均按“原样”提供，不附带任何明示或暗示的担保或条件，包括但不限于对所有权、不侵权、适销性或特定用途适用性的担保或条件。在任何情况下，维护者和贡献者均不对因使用本项目而产生的任何损害承担责任，详见 [LICENSE](LICENSE) 第 7 条和第 8 条。以英文版为准。
 

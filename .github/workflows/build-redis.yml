@@ -1,3 +1,4 @@
+# From redis-windows (https://github.com/redis-windows/redis-windows, Apache License 2.0); changed since, see NOTICE.
 name: Build Redis
 
 # The build recipe that Manual Build Redis (manual-redis.yml) runs. It has no
@@ -409,8 +410,10 @@ jobs:
           @(
             "Redis ${{ env.RELEASE_VERSION }} for Windows x64, built with MSYS2 from the official Redis source on GitHub."
             ''
+            'Built on the work of the [redis-windows](https://github.com/redis-windows/redis-windows) team: this project started as a fork of theirs and would not have been possible without their inspiration and groundwork. Thank you!'
+            ''
             '> [!WARNING]'
-            '> **Unofficial build, no warranty, no production claim.** Provided "AS IS", without warranties or conditions of any kind, under the Apache License 2.0 (see `LICENSE` in the zips). The maintainers make no claim that this build is fit for production or for any other purpose, and accept no responsibility or liability for any loss or damage from using it. The checks listed below show only that those checks passed when this release was built. Using it, in production or anywhere else, is your own decision and your own risk.'
+            '> **Unofficial build, no warranty, no production claim.** Provided "AS IS", without warranties or conditions of any kind. The maintainers make no claim that this build is fit for production or for any other purpose, and accept no responsibility or liability for any loss or damage from using it. The checks listed below show only that those checks passed when this release was built. Using it, in production or anywhere else, is your own decision and your own risk.'
             "> See the [Disclaimer](https://github.com/${{ github.repository }}#disclaimer). Not affiliated with, endorsed by, or sponsored by Redis Ltd."
             ''
             "- Source: [redis/redis](https://github.com/redis/redis) tag ``${{ env.RELEASE_VERSION }}``, commit [``$sourceCommit``](https://github.com/redis/redis/commit/$sourceCommit), fetched with git. The commit is pinned in ``toolchain/source.lock``, and the build checks that the tag still points to it."
@@ -427,6 +430,10 @@ jobs:
             '- About 2,040 simultaneous client connections at most: past that the MSYS2 socket layer refuses new connections (the server keeps running). The zips'' redis.conf and sentinel.conf set `maxclients 2000` (without it Redis lowers the default of 10000 to 3168 and logs a warning); keep any other config at 2000 or lower.'
             '- Latency grows with the number of open connections, because the event loop uses select() on MSYS2.'
             '- No Redis 8 modules (JSON, Search, time series, probabilistic types).'
+            ''
+            '## Licenses and source code'
+            ''
+            "The Redis programs are modified versions of Redis, redistributed under the AGPLv3 (Redis itself offers RSALv2, SSPLv1 or AGPLv3). ``RedisService.exe`` and ``RedisManager.exe`` are under the Apache License 2.0. The DLLs and other third-party parts have their own licenses. ``THIRD-PARTY-NOTICES.md`` in the zips lists each one and the changes made to Redis; the ``licenses`` folder has the full texts, and ``licenses/SOURCES.txt`` links the source code of each. The build scripts are in this repository at tag ``${{ env.RELEASE_VERSION }}``. Redis is a registered trademark of Redis Ltd. Any rights therein are reserved to Redis Ltd."
           ) | Out-File -FilePath release_body.txt
           if ('${{ needs.config-guide.result }}' -eq 'success') {
             "`nConfiguration guide: every redis.conf option checked against this build on Windows, in ``${{ env.REDIS_DIST }}-config-guide.zip``." | Out-File -Append -FilePath release_body.txt

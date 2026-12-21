@@ -1,3 +1,4 @@
+<!-- From redis-windows (https://github.com/redis-windows/redis-windows, Apache License 2.0); changed since, see NOTICE. -->
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
 	<PropertyGroup>
@@ -56,6 +57,16 @@
 			<AssemblyMetadata Include="RedisVersion" Value="$(RedisVersion)" />
 			<AssemblyMetadata Include="BuildCommit" Value="$(SourceRevisionId)" />
 			<AssemblyMetadata Include="ToolchainLockSha256" Value="$(ToolchainLockSha256.ToLowerInvariant())" />
+		</ItemGroup>
+	</Target>
+
+	<!-- RedisService.exe has the .NET runtime inside, so publish the license texts
+	     of that runtime next to it, for the release zip (licenses\dotnet). -->
+	<Target Name="AddDotnetLicenses" AfterTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="ResolveFrameworkReferences">
+		<ItemGroup>
+			<_DotnetRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+			<_DotnetLicense Include="%(_DotnetRuntimePack.PackageDirectory)\LICENSE.TXT;%(_DotnetRuntimePack.PackageDirectory)\THIRD-PARTY-NOTICES.TXT" />
+			<ResolvedFileToPublish Include="@(_DotnetLicense)" RelativePath="licenses\dotnet\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
 		</ItemGroup>
 	</Target>
 

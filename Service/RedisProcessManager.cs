@@ -1,3 +1,4 @@
+// From redis-windows (https://github.com/redis-windows/redis-windows, Apache License 2.0); changed since, see NOTICE.
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using RedisService.Logging;

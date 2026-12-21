@@ -159,7 +159,7 @@ cd ..
 # Basic package (without service)
 mkdir -p "$dist-msys2"
 find "redis-$version" -mindepth 1 -maxdepth 2 -type f -regex '.*\(\.exe\|\.conf\)' -exec cp -f "{}" "$dist-msys2" \;
-cp "$repo/README.md" "$repo/README.zh_CN.md" "$repo/LICENSE" "$repo/start.bat" /usr/bin/msys-2.0.dll /usr/bin/msys-gcc_s-seh-1.dll /usr/bin/msys-stdc++-6.dll "$dist-msys2"
+cp "$repo/README.md" "$repo/README.zh_CN.md" "$repo/LICENSE" "$repo/NOTICE" "$repo/THIRD-PARTY-NOTICES.md" "$repo/start.bat" /usr/bin/msys-2.0.dll /usr/bin/msys-gcc_s-seh-1.dll /usr/bin/msys-stdc++-6.dll "$dist-msys2"
 for library in crypto ssl; do
   mapfile -t dlls < <(pacman --config /dev/null -Ql libopenssl | awk -v prefix="/usr/bin/msys-$library-" 'index($2, prefix) == 1 && $2 ~ /[.]dll$/ {print $2}')
   if (( ${#dlls[@]} != 1 )); then
@@ -205,12 +205,19 @@ set_maxclients "$dist-msys2/sentinel.conf" '^port 26379$' "
 # more files than the MSYS2 runtime lets a process open, so Redis would lower
 # it to 3168 at startup and log a warning, and Windows refuses new connections
 # at about 2,047 anyway."
+# License texts of Redis, its libraries and the DLLs, and where their source is.
+mkdir -p "$dist-msys2/licenses"
+bash "$repo/scripts/collect-licenses.sh" "redis-$version" "$source_commit" / "$dist-msys2/licenses"
 zip -q -r "$dist-msys2.zip" "$dist-msys2"
 
 # Service package (with RedisService.exe and RedisManager.exe)
 if [ -n "$publish" ]; then
   cp -r "$dist-msys2" "$dist-msys2-with-Service"
-  cp "$publish"/* "$dist-msys2-with-Service/"
+  cp -r "$publish"/* "$dist-msys2-with-Service/"
+  if [ ! -s "$dist-msys2-with-Service/licenses/dotnet/LICENSE.TXT" ] || [ ! -s "$dist-msys2-with-Service/licenses/dotnet/THIRD-PARTY-NOTICES.TXT" ]; then
+    echo "The .NET license texts are missing from $publish (RedisService.csproj adds them)" >&2
+    exit 1
+  fi
   zip -q -r "$dist-msys2-with-Service.zip" "$dist-msys2-with-Service"
 fi
 

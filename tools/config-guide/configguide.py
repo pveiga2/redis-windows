@@ -1781,6 +1781,11 @@ def cmd_render(args):
         "[`tools/config-guide`](../../tools/config-guide/README.md) from the Redis source and CI test "
         "results; don't edit these pages by hand." % version,
         "",
+        "The option descriptions and configuration excerpts are quoted from Redis's `redis.conf`, "
+        "Copyright (c) Redis Ltd. and contributors, and stay under Redis's licenses "
+        "([REDIS-LICENSE.txt](REDIS-LICENSE.txt), [REDISCONTRIBUTIONS.txt](REDISCONTRIBUTIONS.txt)). The rest is "
+        "under this project's [Apache License 2.0](../../LICENSE).",
+        "",
         "- Windows build tested: `%s` on `%s`" % (win["redis_version"], win["probes"].get("basics", {}).get("facts", {}).get("os", "?")),
     ]
     if lin:
