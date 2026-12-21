@@ -4,6 +4,9 @@
 
 Compiled from official Redis source for Windows.
 
+> [!WARNING]
+> **Unofficial build, no warranty, no production claim.** Everything here is provided "AS IS", without warranties or conditions of any kind, under the [Apache License 2.0](LICENSE). The maintainers make no claim that these builds are fit for production or for any other purpose, and accept no responsibility or liability for any loss or damage from using them. If you use them, in production or anywhere else, that is your own decision and your own risk. See the [Disclaimer](#disclaimer).
+
 ## Quick Start
 
 ```cmd
@@ -34,6 +37,7 @@ Each release has two zips. `Redis-<version>-Windows-x64-msys2.zip` holds the Red
 | `start.bat` | Double-click to run `redis-server.exe redis.conf` from the zip's folder |
 | `redis.conf` | Default server configuration (loopback only, port 6379, at most 2000 clients). See the [configuration guide](docs/config) |
 | `sentinel.conf` | Example Sentinel configuration |
+| `LICENSE` | The Apache License 2.0 of this repository, with its disclaimer of warranty and limitation of liability |
 | `msys-*.dll` | Runtime libraries the Redis programs need; keep them next to the exes (see [Requirements](#requirements)) |
 
 The examples below are for Command Prompt, run from the folder the zip was extracted to. In PowerShell, put `.\` in front of the program name (`.\redis-cli.exe PING`). The Redis programs take absolute paths in the `/cygdrive/<drive>/...` form (see [Option 2](#option-2-redis-serverexe-direct)); relative paths work as they are.
@@ -51,7 +55,7 @@ rem Show the version and build details
 redis-server.exe --version
 ```
 
-For production use `RedisService.exe` instead (below), so Redis runs as a service and restarts after a crash.
+To run Redis as a Windows service that restarts it after a crash, use `RedisService.exe` instead (below).
 
 ### redis-cli.exe
 
@@ -524,12 +528,14 @@ English | [简体中文](README.zh_CN.md)
 
 ## Acknowledgements
 
-This fork builds on the work of the [redis-windows](https://github.com/redis-windows/redis-windows) maintainers. Code comments and messages were translated to English for our operations team. Thank you!
+This fork builds on the work of the [redis-windows](https://github.com/redis-windows/redis-windows) maintainers. Code comments and messages were translated to English. Thank you!
 
-本仓库 fork 自 [redis-windows](https://github.com/redis-windows/redis-windows)，建立在原维护者的工作之上。为方便我们的运维团队阅读，代码注释和提示信息已翻译为英文。衷心感谢！
+本仓库 fork 自 [redis-windows](https://github.com/redis-windows/redis-windows)，建立在原维护者的工作之上。代码注释和提示信息已翻译为英文。衷心感谢！
 
 ## Disclaimer
 
-This project is not affiliated with, endorsed by, or sponsored by Redis Ltd. The license provided here applies only to this repository, not to the official Redis project.
+This project is not affiliated with, endorsed by, or sponsored by Redis Ltd. These are not official Redis releases, and Redis Ltd does not support Redis on Windows. The license provided here (Apache License 2.0) applies only to this repository, not to the official Redis project; Redis itself is under its own licenses.
 
-This is recommended for local development only. For production environments, please follow Redis official guidance and deploy on Linux. This project is not responsible for any losses caused by its use.
+**No warranty, no liability.** Everything in this repository and in its releases (source code, scripts, programs, configuration files, documentation and the configuration guide) is provided on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. In no event shall the maintainers or contributors be liable for any damages arising from its use, as set out in sections 7 and 8 of the [LICENSE](LICENSE).
+
+**No production claim.** The maintainers make no claim or recommendation that these builds are suitable for production use, and nothing in this repository, its wiki or its release notes is meant as one. The tests and checks described here show only that those checks passed when a release was built; they are not a promise about your workload, data or environment. Whether to use these builds, in production or anywhere else, is your own decision and your own responsibility: test them for your use and keep your own backups. For production, Redis's official guidance is to run Redis on Linux.
