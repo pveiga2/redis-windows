@@ -1,8 +1,10 @@
 # Security Policy
 
-## Supported versions
+## Versions
 
-Only the [latest release](https://github.com/pveiga2/redis-windows/releases/latest) is supported. A new release is built when upstream Redis publishes a security release. Older releases get no fixes: update to the latest one.
+Reports are looked at for the [latest release](https://github.com/pveiga2/redis-windows/releases/latest) only. Older releases get no fixes: update to the latest one. New releases, including after an upstream Redis security release, are made on a best-effort basis, with no promise of a fix, a release or a reply within any time.
+
+This policy is not a warranty or a support commitment. The builds are provided "AS IS", without warranties or conditions of any kind and with no claim that they are fit for production, as set out in the [Disclaimer](README.md#disclaimer) and the [LICENSE](LICENSE).
 
 ## What to report where
 
