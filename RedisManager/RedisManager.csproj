@@ -72,6 +72,9 @@
 		<!-- Shared with RedisService.exe: the build details and the redis.conf reader. -->
 		<Compile Include="..\BuildInfo.cs" Link="Shared\BuildInfo.cs" />
 		<Compile Include="..\Service\RedisConnectionSettings.cs" Link="Shared\RedisConnectionSettings.cs" />
+		<!-- The check of the service account's access to its files, and the grants. -->
+		<Compile Include="..\Native\AccessCheck.cs" Link="Shared\AccessCheck.cs" />
+		<Compile Include="..\Native\WindowsPermissions.cs" Link="Shared\WindowsPermissions.cs" />
 		<!-- The icon again as a resource, so the window and title band get every size of it
 		     (the exe's own icon resource gives Windows Forms only one). -->
 		<EmbeddedResource Include="..\assets\redis-windows.ico" LogicalName="redis-windows.ico" />

@@ -87,6 +87,7 @@ internal static class ServiceScanner
         var description = Convert.ToString(key.GetValue("Description")) ?? "";
         info.Description = description.StartsWith("@", StringComparison.Ordinal) ? "" : description;
         info.StartMode = ReadStartMode(key);
+        info.HasServiceSid = key.GetValue("ServiceSidType") is int sidType && sidType != 0;
 
         ReadStatus(manager, info);
         ReadCommandLine(info);
@@ -152,6 +153,7 @@ internal static class ServiceScanner
             info.ProgramFolder = exeFolder;
             info.ConfigFile = Option(options, "-c", "--config") ?? (exeFolder != null ? Path.Combine(exeFolder, "redis.conf") : null);
             info.LogFolder = Option(options, "--log-dir");
+            info.LogName = Option(options, "--log-name") ?? "redis";
             if (int.TryParse(Option(options, "--shutdown-timeout"), out var seconds) && seconds > 0)
                 info.ShutdownTimeoutSeconds = seconds;
             else
@@ -168,6 +170,7 @@ internal static class ServiceScanner
             info.Kind = ServiceKind.WinSW;
             options = winswArgs;
             workingFolder = winswWorking ?? exeFolder;
+            info.LogName = Path.GetFileNameWithoutExtension(exe);
             info.ConfigFile = options.FirstOrDefault(o => o.EndsWith(".conf", StringComparison.OrdinalIgnoreCase));
         }
         else

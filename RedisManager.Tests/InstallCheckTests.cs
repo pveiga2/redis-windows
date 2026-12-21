@@ -50,6 +50,23 @@ public class InstallCheckTests : IDisposable
         Assert.StartsWith("Will be created as a copy of", note);
     }
 
+    [Fact]
+    public void Program_folder_that_install_can_not_open_up_is_a_warning()
+    {
+        var root = Path.GetPathRoot(_temp.Path)!;
+        var permissions = new FakePermissions();
+        permissions.Set(root);
+        var context = Context();
+        context.ProgramFolderProblem = ServiceAccess.ProgramFolderProblem(root, null, "Redis6380", permissions);
+        Assert.Contains("the service would not start", Assert.Single(Check(Request(), context).Warnings));
+
+        // What install grants by itself needs no warning.
+        permissions.Set(context.ProgramFolder);
+        context.ProgramFolderProblem = ServiceAccess.ProgramFolderProblem(context.ProgramFolder, null, "Redis6380", permissions);
+        Assert.NotNull(context.ProgramFolderProblem);
+        Assert.Empty(Check(Request(), context).Warnings);
+    }
+
     [Theory]
     [InlineData("", "Enter a service name")]
     [InlineData(" Redis", "start or end with a space")]

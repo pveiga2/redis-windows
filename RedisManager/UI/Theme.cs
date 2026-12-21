@@ -83,6 +83,7 @@ internal static class Theme
     public const string GlyphInfo = "\uE946";
     public const string GlyphCopy = "\uE8C8";
     public const string GlyphEdit = "\uE70F";
+    public const string GlyphAccess = "\uE8D7";
 
     public static Bitmap? Glyph(string glyph, Color color, int size = 16)
     {

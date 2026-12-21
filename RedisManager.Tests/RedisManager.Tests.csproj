@@ -47,9 +47,13 @@
 		<Compile Include="..\RedisManager\Services\RedisServiceInfo.cs" Link="Linked\RedisServiceInfo.cs" />
 		<Compile Include="..\RedisManager\Services\RedisSettings.cs" Link="Linked\RedisSettings.cs" />
 		<Compile Include="..\RedisManager\Services\SavePlan.cs" Link="Linked\SavePlan.cs" />
+		<Compile Include="..\RedisManager\Services\ServiceAccess.cs" Link="Linked\ServiceAccess.cs" />
 		<Compile Include="..\RedisManager\Services\SettingsReview.cs" Link="Linked\SettingsReview.cs" />
 		<!-- RedisService.exe's redis.conf reader: it must read what the editor writes. -->
 		<Compile Include="..\Service\RedisConnectionSettings.cs" Link="Linked\RedisConnectionSettings.cs" />
+		<!-- The folder permission check of both programs. -->
+		<Compile Include="..\Native\AccessCheck.cs" Link="Linked\AccessCheck.cs" />
+		<Compile Include="..\Native\WindowsPermissions.cs" Link="Linked\WindowsPermissions.cs" />
 	</ItemGroup>
 
 </Project>

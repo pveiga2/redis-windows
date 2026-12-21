@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.Security.Principal;
@@ -5,6 +6,7 @@ using System.ServiceProcess;
 using System.Windows.Forms;
 using RedisManager.Services;
 using RedisService;
+using RedisService.Native;
 
 namespace RedisManager.UI;
 
@@ -31,7 +33,7 @@ internal sealed class MainForm : Form
     private readonly ToolStripStatusLabel _refreshed = new() { ForeColor = Theme.MutedText };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = RefreshIntervalMs };
 
-    private ToolStripButton _startButton = null!, _stopButton = null!, _restartButton = null!, _addButton = null!, _removeButton = null!, _settingsButton = null!;
+    private ToolStripButton _startButton = null!, _stopButton = null!, _restartButton = null!, _addButton = null!, _removeButton = null!, _settingsButton = null!, _accessButton = null!;
     private ToolStripDropDownButton _openButton = null!, _startTypeButton = null!;
     private readonly ContextMenuStrip _contextMenu = new();
 
@@ -39,6 +41,25 @@ internal sealed class MainForm : Form
     /// <summary>Service name -> what is being done to it right now.</summary>
     private readonly Dictionary<string, string> _busy = new(StringComparer.OrdinalIgnoreCase);
     private bool _refreshing, _refreshAgain, _closing;
+
+    /// <summary>Permissions rarely change: they are read again after this time, on F5 and after every operation.</summary>
+    private static readonly TimeSpan AccessCheckInterval = TimeSpan.FromSeconds(30);
+    private readonly ConcurrentDictionary<string, CheckedAccess> _access = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TableLayoutPanel _accessBar = new();
+    private readonly Banner _accessMessage = new("", Banner.Style.Warning);
+
+    private sealed class CheckedAccess(RedisServiceInfo service)
+    {
+        public AccessReport? Report { get; } = service.Access;
+        public DateTime Time { get; } = DateTime.UtcNow;
+        private readonly string _key = KeyOf(service);
+
+        public bool IsCurrent(RedisServiceInfo service) => DateTime.UtcNow - Time < AccessCheckInterval && _key == KeyOf(service);
+
+        // Other settings or a start or stop of the service: check again.
+        private static string KeyOf(RedisServiceInfo s) =>
+            string.Join("|", s.Account, s.ImagePath, s.ConfigFile, s.DataFolder, s.LogFolder, s.RedisLogFile, s.Status);
+    }
     private string? _eventsFor;
     private int _sortColumn;
     private bool _sortDescending;
@@ -120,6 +141,7 @@ internal sealed class MainForm : Form
         _removeButton = Button("Remove...", Theme.GlyphRemove, Theme.IconColor, "Remove the selected service from Windows; keeps its files (Del)", RemoveSelected);
 
         _settingsButton = Button("Settings...", Theme.GlyphEdit, Theme.IconColor, "Change the selected service's Redis settings: memory, password, saving data... (Ctrl+E)", EditSettings);
+        _accessButton = Button("Access...", Theme.GlyphAccess, Theme.IconColor, "Check whether the selected service may use its folders and files, and fix it if not", CheckAccess);
 
         _openButton = new ToolStripDropDownButton("Open", Theme.Glyph(Theme.GlyphFolder, Theme.IconColor)) { ToolTipText = "Open a file or folder of the selected service" };
         FillOpenMenu(_openButton.DropDownItems);
@@ -138,7 +160,7 @@ internal sealed class MainForm : Form
                 item.Checked = current != null && (StartMode)item.Tag == current;
         };
 
-        var refresh = Button("Refresh", Theme.GlyphRefresh, Theme.IconColor, "Read the services again (F5)", RefreshServices);
+        var refresh = Button("Refresh", Theme.GlyphRefresh, Theme.IconColor, "Read the services again (F5)", RefreshAll);
         refresh.Alignment = ToolStripItemAlignment.Right;
         var about = Button("About", Theme.GlyphInfo, Theme.IconColor, "Version and build details", ShowAbout);
         about.Alignment = ToolStripItemAlignment.Right;
@@ -147,7 +169,7 @@ internal sealed class MainForm : Form
         [
             _startButton, _stopButton, _restartButton, new ToolStripSeparator(),
             _addButton, _removeButton, new ToolStripSeparator(),
-            _settingsButton, _openButton, _startTypeButton, about, refresh
+            _settingsButton, _accessButton, _openButton, _startTypeButton, about, refresh
         ]);
 
         // The same actions on right-click.
@@ -157,6 +179,7 @@ internal sealed class MainForm : Form
         _contextMenu.Items.Add(MenuItem("Restart", Theme.GlyphRestart, Theme.IconColor, RestartSelected, _restartButton));
         _contextMenu.Items.Add(new ToolStripSeparator());
         _contextMenu.Items.Add(MenuItem("Settings...", Theme.GlyphEdit, Theme.IconColor, EditSettings, _settingsButton));
+        _contextMenu.Items.Add(MenuItem("Access...", Theme.GlyphAccess, Theme.IconColor, CheckAccess, _accessButton));
         var openMenu = new ToolStripMenuItem("Open", Theme.Glyph(Theme.GlyphFolder, Theme.IconColor));
         FillOpenMenu(openMenu.DropDownItems);
         _contextMenu.Items.Add(openMenu);
@@ -250,7 +273,7 @@ internal sealed class MainForm : Form
         _list.ContextMenuStrip = _contextMenu;
         _list.Columns.Add("Service", Theme.S(160));
         _list.Columns.Add("Status", Theme.S(115));
-        _list.Columns.Add("Redis", Theme.S(130));
+        _list.Columns.Add("Redis", Theme.S(170));
         _list.Columns.Add("Port", Theme.S(55));
         _list.Columns.Add("Start type", Theme.S(140));
         _list.Columns.Add("Runs as", Theme.S(215));
@@ -321,12 +344,48 @@ internal sealed class MainForm : Form
         _tabs.Padding = new Point(Theme.S(12), Theme.S(4));
         _tabs.SelectedIndexChanged += (_, _) => LoadEventsIfShown(force: false);
         split.Panel2.Controls.Add(_tabs);
+
+        // Shown above the tabs while the selected service can't use its files.
+        _accessBar.Dock = DockStyle.Top;
+        _accessBar.AutoSize = true;
+        _accessBar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _accessBar.ColumnCount = 2;
+        _accessBar.RowCount = 1;
+        _accessBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _accessBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _accessBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _accessBar.Visible = false;
+        var show = new Button { Text = "Show and fix...", AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(Theme.S(8), 0, 0, Theme.S(6)) };
+        show.Click += (_, _) => CheckAccess();
+        _accessMessage.ReservedWidth = show.PreferredSize.Width + show.Margin.Horizontal;
+        _accessBar.Controls.Add(_accessMessage, 0, 0);
+        _accessBar.Controls.Add(show, 1, 0);
+        split.Panel2.Controls.Add(_accessBar);
         return split;
     }
 
     #endregion
 
     #region Refresh
+
+    /// <summary>Refresh as asked for by the user: reads the folder permissions again too.</summary>
+    private void RefreshAll()
+    {
+        _access.Clear();
+        RefreshServices();
+    }
+
+    /// <summary>Sets the access report of a service, from the last check while that is recent.</summary>
+    private void ReadAccess(RedisServiceInfo service)
+    {
+        if (_access.TryGetValue(service.Name, out var known) && known.IsCurrent(service))
+        {
+            service.Access = known.Report;
+            return;
+        }
+        service.Access = ServiceAccess.Check(service, WindowsPermissions.Instance);
+        _access[service.Name] = new CheckedAccess(service);
+    }
 
     /// <summary>Reads all services in the background and updates the list.</summary>
     private async void RefreshServices()
@@ -350,6 +409,7 @@ internal sealed class MainForm : Form
                     // Ask each running Redis for PING, all at once.
                     Task.WaitAll(found.Where(s => s.IsRunning && s.Port != null)
                         .Select(s => Task.Run(() => s.Health = RedisProbe.Check(s.Host, s.Port!.Value, s.Password, TimeSpan.FromMilliseconds(800))))
+                        .Concat(found.Select(s => Task.Run(() => ReadAccess(s))))
                         .ToArray());
                     return found;
                 });
@@ -400,18 +460,21 @@ internal sealed class MainForm : Form
                 _busy.TryGetValue(service.Name, out var busy);
                 SetText(item, 0, service.Name);
                 SetText(item, 1, busy ?? service.StatusText);
-                SetText(item, 2, service.IsRunning ? service.HealthText : "");
+                var access = service.HasAccessProblem;
+                SetText(item, 2, !service.IsRunning ? (access ? "Access problem" : "")
+                    : access && (service.Health is Health.Responding or Health.NeedsPassword) ? "Responding, access problem"
+                    : service.HealthText);
                 SetText(item, 3, service.Port?.ToString() ?? "");
                 SetText(item, 4, service.StartModeText);
                 SetText(item, 5, service.Account);
                 SetText(item, 6, service.KindText);
                 SetText(item, 7, service.DisplayName);
                 var image = busy != null || (service.Status is not ServiceControllerStatus.Running and not ServiceControllerStatus.Stopped) ? "pending"
-                    : service.IsRunning ? (service.Health == Health.NotResponding ? "warning" : "running")
-                    : service.StoppedWithError ? "failed" : "stopped";
+                    : service.IsRunning ? (service.Health == Health.NotResponding || access ? "warning" : "running")
+                    : service.StoppedWithError ? "failed" : access ? "warning" : "stopped";
                 if (item.ImageKey != image)
                     item.ImageKey = image;
-                var color = service.IsRunning && service.Health == Health.NotResponding ? Theme.Failed : SystemColors.WindowText;
+                var color = service.IsRunning && service.Health == Health.NotResponding || access ? Theme.Failed : SystemColors.WindowText;
                 if (item.SubItems[2].ForeColor != color)
                 {
                     item.UseItemStyleForSubItems = false;
@@ -485,6 +548,7 @@ internal sealed class MainForm : Form
         _settingsButton.ToolTipText = service != null && !service.ConfigFileExists
             ? "The config file of this service was not found, so its settings can't be shown"
             : "Change the selected service's Redis settings: memory, password, saving data... (Ctrl+E)";
+        _accessButton.Enabled = service?.Access != null && !busy;
         _addButton.Enabled = _isAdmin;
         _openButton.Enabled = service != null;
 
@@ -508,8 +572,21 @@ internal sealed class MainForm : Form
 
     private string? _detailsKey;
 
+    private void ShowAccessBar(RedisServiceInfo? service)
+    {
+        var report = service != null && !_busy.ContainsKey(service.Name) ? service.Access : null;
+        if (report is { HasProblems: true })
+        {
+            var problems = report.Problems.ToList();
+            _accessMessage.SetMessage(problems[0].Describe(report.Account)
+                + (problems.Count > 1 ? $" (and {problems.Count - 1} more)" : ""), Banner.Style.Warning);
+        }
+        _accessBar.Visible = report is { HasProblems: true };
+    }
+
     private void ShowDetails()
     {
+        ShowAccessBar(Selected);
         var details = DetailsOf(Selected);
         // Rebuild only when something changed, so a selection in the text
         // survives the refresh every few seconds.
@@ -585,6 +662,14 @@ internal sealed class MainForm : Form
             list.Add(new Detail("Redis log file", service.RedisLogFile));
         list.Add(new Detail("Program folder", service.ProgramFolder ?? "unknown"));
         list.Add(new Detail("Command line", service.ImagePath, mono: true));
+        if (service.Access is { } access)
+        {
+            var problems = access.Problems.Count();
+            var unsure = access.Items.Count(i => i.State == AccessState.NotSure);
+            list.Add(new Detail("File access", problems > 0 ? $"{problems} problem{(problems == 1 ? "" : "s")}: click Access... to see and fix"
+                : unsure > 0 ? "Can't be checked completely: click Access... to see why"
+                : $"OK, {service.Account} can use all its folders and files", problems > 0 ? Theme.Failed : null));
+        }
         if (service.Problem != null)
             list.Add(new Detail("Note", service.Problem, Theme.Pending));
         return list;
@@ -707,6 +792,7 @@ internal sealed class MainForm : Form
             "Restart" => "Restarting...",
             "Remove" => "Removing...",
             "Settings" => "Saving settings...",
+            "Access" => "Fixing access...",
             _ => title + "..."
         };
         ShowServices();
@@ -728,6 +814,7 @@ internal sealed class MainForm : Form
         finally
         {
             _busy.Remove(service.Name);
+            _access.TryRemove(service.Name, out _);
             _progress.Visible = _busy.Count > 0;
             RefreshServices();
             if (_tabs.SelectedIndex == 1)
@@ -837,6 +924,7 @@ internal sealed class MainForm : Form
         finally
         {
             _busy.Remove(placeholder.Name);
+            _access.TryRemove(placeholder.Name, out _);
             _progress.Visible = _busy.Count > 0;
             RefreshServices();
         }
@@ -873,6 +961,45 @@ internal sealed class MainForm : Form
         }
 
         await Run(service, "Settings", (s, progress) => ConfigSaver.Apply(plan, progress, WindowsServiceControl.Instance), showSuccessDialog: true);
+    }
+
+    /// <summary>
+    /// Shows what the service's account may do with its files, read just now;
+    /// if the user clicks Fix, grants what is missing and offers to start a
+    /// stopped service.
+    /// </summary>
+    private async void CheckAccess()
+    {
+        var service = Selected;
+        if (service == null || _busy.ContainsKey(service.Name))
+            return;
+        try
+        {
+            var report = await Task.Run(() => ServiceAccess.Check(service, WindowsPermissions.Instance));
+            if (report == null || _closing)
+                return;
+            using var dialog = new AccessForm(service, report, canChange: _isAdmin);
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+        }
+        catch (Exception ex)
+        {
+            if (CanShowDialogs)
+                ResultDialog.ShowFailure(this, $"Access: {service.Name}", ex);
+            return;
+        }
+
+        var isFixed = false;
+        await Run(service, "Access", (s, progress) =>
+        {
+            var result = ServiceAccess.Fix(s, WindowsPermissions.Instance, progress);
+            isFixed = !s.HasAccessProblem;
+            return result;
+        }, showSuccessDialog: true);
+
+        if (isFixed && service.IsStopped && service.StartMode != StartMode.Disabled && CanShowDialogs && !_busy.ContainsKey(service.Name)
+            && MessageBox.Show(this, $"Start \"{service.Name}\" now?", "Start Redis service", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            await Run(service, "Start", ServiceOperations.Start, showSuccessDialog: false);
     }
 
     private async void SetStartMode(StartMode mode)
@@ -1002,7 +1129,7 @@ internal sealed class MainForm : Form
         switch (keyData)
         {
             case Keys.F5:
-                RefreshServices();
+                RefreshAll();
                 if (_tabs.SelectedIndex == 1)
                     LoadEventsIfShown(force: true);
                 return true;

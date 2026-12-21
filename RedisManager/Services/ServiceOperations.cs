@@ -44,7 +44,7 @@ internal static class ServiceOperations
             }
             catch (InvalidOperationException ex)
             {
-                throw new OperationFailedException($"Windows could not start {service.Name}: {Describe(ex)}", StartHelp(service));
+                throw new OperationFailedException($"Windows could not start {service.Name}: {Describe(ex)}{ServiceAccess.StartHint(service)}", StartHelp(service));
             }
         }
 
@@ -200,7 +200,7 @@ internal static class ServiceOperations
             if (target == ServiceControllerStatus.Running && current.Status == ServiceControllerStatus.Stopped)
             {
                 throw new OperationFailedException(
-                    $"{service.Name} stopped while starting ({current.ExitCodeText}).", StartHelp(service));
+                    $"{service.Name} stopped while starting ({current.ExitCodeText}).{ServiceAccess.StartHint(service)}", StartHelp(service));
             }
             if (elapsed > timeout)
             {

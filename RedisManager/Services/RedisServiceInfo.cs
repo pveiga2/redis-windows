@@ -1,4 +1,5 @@
 using System.ServiceProcess;
+using RedisService.Native;
 
 namespace RedisManager.Services;
 
@@ -54,6 +55,8 @@ internal sealed class RedisServiceInfo
     public string? DataFolder { get; set; }
     /// <summary>The wrapper's log folder (RedisService --log-dir, WinSW logpath).</summary>
     public string? LogFolder { get; set; }
+    /// <summary>The name prefix of the wrapper's log files (RedisService --log-name, the WinSW exe's name).</summary>
+    public string? LogName { get; set; }
     /// <summary>redis.conf "logfile", resolved to a Windows path.</summary>
     public string? RedisLogFile { get; set; }
     /// <summary>Seconds Redis gets to save and exit on stop (RedisService --shutdown-timeout).</summary>
@@ -65,6 +68,11 @@ internal sealed class RedisServiceInfo
     public bool DirOnCommandLine { get; set; }
     /// <summary>--loglevel on the service's command line (overrides redis.conf), or null.</summary>
     public string? LogLevelOnCommandLine { get; set; }
+
+    /// <summary>The service has its own SID (sc sidtype) besides its account's.</summary>
+    public bool HasServiceSid { get; set; }
+    /// <summary>What the service's account may do with its files; null if not checked.</summary>
+    public AccessReport? Access { get; set; }
 
     public Health Health { get; set; } = Health.NotChecked;
     /// <summary>Why some details could not be read, or null.</summary>
@@ -114,6 +122,8 @@ internal sealed class RedisServiceInfo
         Health.NotResponding => IsRunning ? "Not responding" : "",
         _ => ""
     };
+
+    public bool HasAccessProblem => Access?.HasProblems == true;
 
     public string ExitCodeText =>
         ServiceSpecificExitCode != 0 ? $"service exit code {ServiceSpecificExitCode}"

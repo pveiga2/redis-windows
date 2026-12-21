@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using RedisManager.Services;
+using RedisService.Native;
 
 namespace RedisManager.UI;
 
@@ -343,6 +344,7 @@ internal sealed class AddServiceForm : Form
             _filling = false;
         }
 
+        var programFolderProblem = ServiceAccess.ProgramFolderProblem(ServiceSetup.ProgramFolder, request.Account, request.ServiceName, WindowsPermissions.Instance);
         var result = InstallCheck.Check(request, new InstallContext
         {
             ProgramFolder = ServiceSetup.ProgramFolder,
@@ -350,7 +352,8 @@ internal sealed class AddServiceForm : Form
             ServiceNames = _allServiceNames,
             RedisServices = _redisServices,
             ListeningPorts = _listeningPorts,
-            Template = _template
+            Template = _template,
+            ProgramFolderProblem = programFolderProblem
         }, out var configNote);
         _configNote.Text = configNote;
         var errors = result.Errors;
@@ -363,9 +366,12 @@ internal sealed class AddServiceForm : Form
         else if (warnings.Count > 0)
             _messages.SetMessage(string.Join("\r\n", warnings), Banner.Style.Warning);
         else
-            _messages.SetMessage(automatic
+            _messages.SetMessage((automatic
                 ? "Ready. The service is installed and started; Windows also starts it at boot."
-                : "Ready.", Banner.Style.Success);
+                : "Ready.")
+                + (programFolderProblem != null
+                    ? $" Install also lets the service's account read and run the programs in {ServiceSetup.ProgramFolder}, which it can't do now."
+                    : ""), Banner.Style.Success);
 
         _install.Enabled = errors.Count == 0;
         return errors.Count == 0;

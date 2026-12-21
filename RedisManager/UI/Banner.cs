@@ -11,6 +11,9 @@ internal sealed class Banner : TableLayoutPanel
     private readonly Panel _stripe;
     private readonly Label _label;
 
+    /// <summary>Width that a control next to this banner takes from the parent.</summary>
+    public int ReservedWidth { get; set; }
+
     public Banner(string text = "", Style style = Style.Info, bool bold = false)
     {
         AutoSize = true;
@@ -75,7 +78,7 @@ internal sealed class Banner : TableLayoutPanel
     /// <summary>Wraps the text at the width the parent gives this banner.</summary>
     private void Wrap()
     {
-        var available = Parent != null ? Parent.ClientSize.Width - Parent.Padding.Horizontal - Margin.Horizontal : Width;
+        var available = Parent != null ? Parent.ClientSize.Width - Parent.Padding.Horizontal - Margin.Horizontal - ReservedWidth : Width;
         var width = Math.Max(Theme.S(120), available - Theme.S(4) - _label.Margin.Horizontal);
         if (_label.MaximumSize.Width != width)
             _label.MaximumSize = new Size(width, 0);
