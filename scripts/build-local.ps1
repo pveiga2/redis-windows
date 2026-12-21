@@ -294,9 +294,18 @@ if ($CompareRelease) {
     $releaseDir = Join-Path $downloads "release-$Version"
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
     $zip = Join-Path $releaseDir "$package.zip"
-    if (-not (Test-Path -LiteralPath $zip)) {
+    # The release's SHA256SUMS says which zip is published now: a copy kept
+    # from an earlier download is replaced if the release was published again.
+    $sumsFile = Join-Path $releaseDir 'SHA256SUMS'
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$Version/SHA256SUMS" -OutFile $sumsFile
+    $line = Get-Content -LiteralPath $sumsFile | Where-Object { $_ -match "^[0-9a-f]{64}  $([regex]::Escape("$package.zip"))$" } | Select-Object -First 1
+    if (-not $line) { throw "The $Version release's SHA256SUMS has no line for $package.zip" }
+    $published = ($line -split '\s+')[0]
+    if (-not (Test-Path -LiteralPath $zip) -or (Get-Sha256 $zip) -ne $published) {
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$Version/$package.zip" -OutFile $zip
     }
+    if ((Get-Sha256 $zip) -ne $published) { throw "SHA-256 of the downloaded $package.zip doesn't match the release's SHA256SUMS" }
+    Write-Host "Comparing with the published $package.zip ($published)"
     $ErrorActionPreference = 'Continue'
     & $python -I (Join-Path $PSScriptRoot 'compare-builds.py') $zip (Join-Path $work $package)
     $ErrorActionPreference = 'Stop'
