@@ -34,6 +34,7 @@ jobs:
     outputs:
       release_version: ${{ env.RELEASE_VERSION }}
       redis_dist: ${{ env.REDIS_DIST }}
+      source_commit: ${{ steps.setup.outputs.source_commit }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,18 +56,12 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=$version"
           Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=Redis-$version-Windows-x64"
 
-          # Official release tarball, checked against the SHA-256 that Redis
-          # publishes in its separate redis/redis-hashes repository.
-          $tarball = "redis-$version.tar.gz"
-          Invoke-WebRequest -Uri "https://download.redis.io/releases/$tarball" -OutFile $tarball
-          $hashes = (Invoke-WebRequest -Uri "https://raw.githubusercontent.com/redis/redis-hashes/master/README").Content
-          $line = $hashes -split "`n" | Where-Object { $_ -match "^hash $([regex]::Escape($tarball)) sha256 " } | Select-Object -First 1
-          if (-not $line) { throw "No published SHA-256 for $tarball in redis/redis-hashes" }
-          $expected = ($line -split '\s+')[3].ToLower()
-          $actual = (Get-FileHash $tarball -Algorithm SHA256).Hash.ToLower()
-          if ($actual -ne $expected) { throw "SHA-256 mismatch for ${tarball}: expected $expected, got $actual" }
-          Write-Output "Verified $tarball SHA-256 $actual"
-          $actual | Out-File -FilePath source_sha256.txt -NoNewline -Encoding ascii
+          # Official source: the github.com/redis/redis commit pinned in
+          # toolchain/source.lock, fetched with the pinned MinGit after checking
+          # that the tag still points to it. Local builds run the same script.
+          $commit = ./scripts/redis-source.ps1 -Version $version -OutFile "redis-$version.tar.gz" `
+            -GitDir "$env:RUNNER_TEMP\mingit" -Cache "$env:RUNNER_TEMP\toolchain-cache"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "source_commit=$commit"
 
           $releaseInfo = ConvertFrom-Json(Invoke-WebRequest -Headers @{'Authorization' = 'Bearer ${{ secrets.GITHUB_TOKEN }}'} -Uri "https://api.github.com/repos/redis/redis/releases/tags/$version").Content
           $releaseInfo.body -Replace '\#1', 'https://github.com/redis/redis/pull/1' | Set-Content .\redis_latest_body.txt
@@ -94,7 +89,6 @@ jobs:
           path: |
             redis-${{ env.RELEASE_VERSION }}.tar.gz
             redis_latest_body.txt
-            source_sha256.txt
             publish
 
   build-msys2:
@@ -120,9 +114,12 @@ jobs:
       # checked by SHA-256, and the result must match the lock exactly. Local
       # builds (scripts/build-local.ps1) run the same two scripts.
       - name: Build Redis in the pinned MSYS2 environment
+        env:
+          REDIS_SOURCE_COMMIT: ${{ needs.prepare.outputs.source_commit }}
         run: |
           ./scripts/build-msys2.ps1 -Root "$env:RUNNER_TEMP\msys64" -Cache "$env:RUNNER_TEMP\toolchain-cache" `
-            -Version $env:RELEASE_VERSION -Tarball "redis-$env:RELEASE_VERSION.tar.gz" -WorkDir . -PublishDir publish
+            -Version $env:RELEASE_VERSION -Tarball "redis-$env:RELEASE_VERSION.tar.gz" -SourceCommit $env:REDIS_SOURCE_COMMIT `
+            -WorkDir . -PublishDir publish
 
       - name: Set up the pinned Python
         run: |
@@ -251,7 +248,7 @@ jobs:
 
   # Configuration guide (docs/config): every option from the Redis source,
   # checked against this build on Windows, with a Linux build of the same
-  # tarball as the reference for what upstream Redis does.
+  # source as the reference for what upstream Redis does.
   config-guide-linux:
     needs: prepare
     runs-on: ubuntu-latest
@@ -407,15 +404,16 @@ jobs:
 
       - name: Prepare release
         run: |
-          $sourceSha = Get-Content -Path redis-source/source_sha256.txt -Raw
+          $sourceCommit = '${{ needs.prepare.outputs.source_commit }}'
+          if ($sourceCommit -notmatch '^[0-9a-f]{40}$') { throw "No source commit from the prepare job ('$sourceCommit')" }
           @(
-            "Redis ${{ env.RELEASE_VERSION }} for Windows x64, built with MSYS2 from the official release tarball."
+            "Redis ${{ env.RELEASE_VERSION }} for Windows x64, built with MSYS2 from the official Redis source on GitHub."
             ''
             '> [!WARNING]'
             '> **Unofficial build, no warranty, no production claim.** Provided "AS IS", without warranties or conditions of any kind, under the Apache License 2.0 (see `LICENSE` in the zips). The maintainers make no claim that this build is fit for production or for any other purpose, and accept no responsibility or liability for any loss or damage from using it. The checks listed below show only that those checks passed when this release was built. Using it, in production or anywhere else, is your own decision and your own risk.'
             "> See the [Disclaimer](https://github.com/${{ github.repository }}#disclaimer). Not affiliated with, endorsed by, or sponsored by Redis Ltd."
             ''
-            "- Source: ``redis-${{ env.RELEASE_VERSION }}.tar.gz`` from download.redis.io, SHA-256 ``$sourceSha``, checked against redis/redis-hashes before building."
+            "- Source: [redis/redis](https://github.com/redis/redis) tag ``${{ env.RELEASE_VERSION }}``, commit [``$sourceCommit``](https://github.com/redis/redis/commit/$sourceCommit), fetched with git. The commit is pinned in ``toolchain/source.lock``, and the build checks that the tag still points to it."
             '- Compiler flags: -O2 without LTO, TLS enabled. Redis core only (no bundled modules).'
             '- Built and tested on a GitHub-hosted Windows runner, with every action pinned to a commit and no build caches.'
             '- Toolchain: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in `toolchain/toolchain.lock`, the .NET SDK in `global.json` and NuGet packages in `packages.lock.json` of the tagged commit. `scripts/build-local.ps1` builds with the same versions on any Windows PC.'

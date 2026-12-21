@@ -10,19 +10,23 @@
 
 .EXAMPLE
   .\scripts\build-msys2.ps1 -Root E:\redis_build\toolchain\msys64 -Cache E:\redis_build\_cache\toolchain `
-      -Version 8.12.2 -Tarball E:\redis_build\_downloads\redis-8.12.2.tar.gz -WorkDir E:\redis_build\work\build-8.12.2
+      -Version 8.12.2 -Tarball E:\redis_build\work\build-8.12.2\redis-8.12.2-source.tar.gz `
+      -SourceCommit 048c952b2e2625af56ed152431a18556804a322d -WorkDir E:\redis_build\work\build-8.12.2
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Root,
     [Parameter(Mandatory = $true)][string]$Cache,
     [Parameter(Mandatory = $true)][string]$Version,
+    # Source from scripts/redis-source.ps1, and the commit it returned.
     [Parameter(Mandatory = $true)][string]$Tarball,
+    [Parameter(Mandatory = $true)][string]$SourceCommit,
     [Parameter(Mandatory = $true)][string]$WorkDir,
     [string]$PublishDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid Redis version '$Version'" }
+if ($SourceCommit -notmatch '^[0-9a-f]{40}$') { throw "Invalid source commit '$SourceCommit'" }
 
 $lockPath = Join-Path $PSScriptRoot '..\toolchain\toolchain.lock'
 & (Join-Path $PSScriptRoot 'msys2-env.ps1') -Root $Root -Cache $Cache -Lock $lockPath
@@ -31,6 +35,7 @@ $msystem = (Get-Content -LiteralPath $lockPath | Where-Object { $_ -match '^msys
 $env:MSYSTEM = $msystem
 $env:MSYS2_PATH_TYPE = 'minimal'   # MSYS2 tools plus Windows system folders only
 $env:CHERE_INVOKING = '1'
+$env:REDIS_SOURCE_COMMIT = $SourceCommit
 
 $Root = [IO.Path]::GetFullPath($Root)
 # Forward slashes: MSYS2 programs take D:/x/y paths as they are. No command

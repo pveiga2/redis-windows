@@ -5,6 +5,8 @@
 
 .DESCRIPTION
   Runs the same scripts as .github/workflows/build-redis.yml:
+    - scripts/redis-source.ps1: the Redis source from github.com/redis/redis at
+      the commit pinned in toolchain/source.lock (pinned MinGit, tag checked).
     - scripts/msys2-env.ps1 / build-msys2.ps1 / build-msys2.sh: MSYS2 installer
       and packages from toolchain/toolchain.lock, checked by SHA-256, then the
       Redis build and packaging.
@@ -42,8 +44,9 @@
     SHA256SUMS, sections.txt, toolchain-report.txt    hashes, per-section hashes,
                                                       package versions used
     guide\out\config\                                 configuration guide (-Guide)
+    redis-<version>-source.tar.gz                     the Redis source, exported from git
     redis-<version>\                                  the build tree (not needed)
-  Also: <workspace>\toolchain\ (pinned MSYS2 and Python), <workspace>\_cache\
+  Also: <workspace>\toolchain\ (pinned MSYS2, MinGit and Python), <workspace>\_cache\
   and <workspace>\_downloads\.
 
 .EXAMPLE
@@ -114,17 +117,13 @@ function Invoke-Native([scriptblock]$block, [string]$what) {
 
 Write-Host "== Redis $Version, toolchain lock $lockId"
 
-# 1. Source tarball, checked against redis/redis-hashes like the release build.
-$tarball = Join-Path $downloads "redis-$Version.tar.gz"
-$hashes = (Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/redis/redis-hashes/master/README').Content
-$line = $hashes -split "`n" | Where-Object { $_ -match "^hash $([regex]::Escape("redis-$Version.tar.gz")) sha256 " } | Select-Object -First 1
-if (-not $line) { throw "No published SHA-256 for redis-$Version.tar.gz in redis/redis-hashes" }
-$expected = ($line -split '\s+')[3].ToLower()
-if (-not (Test-Path -LiteralPath $tarball) -or (Get-Sha256 $tarball) -ne $expected) {
-    Invoke-WebRequest -UseBasicParsing -Uri "https://download.redis.io/releases/redis-$Version.tar.gz" -OutFile $tarball
-}
-if ((Get-Sha256 $tarball) -ne $expected) { throw "SHA-256 mismatch for $tarball (expected $expected)" }
-Write-Host "Source tarball OK: $expected"
+# 1. Source: the redis/redis commit pinned in toolchain/source.lock, fetched
+#    with the pinned MinGit and checked against the tag, like the release build.
+$sourceLock = Join-Path $repoRoot 'toolchain\source.lock'
+$mingitTag = ((Get-Content -LiteralPath $sourceLock | Where-Object { $_ -match '^mingit\s' } | Select-Object -First 1) -split '\s+')[1]
+$tarball = Join-Path $work "redis-$Version-source.tar.gz"
+$sourceCommit = & (Join-Path $PSScriptRoot 'redis-source.ps1') -Version $Version -OutFile $tarball `
+    -GitDir (Join-Path $Workspace "toolchain\mingit-$mingitTag") -Cache $cache
 
 # 2. RedisService.exe and RedisManager.exe: SDK from global.json, packages from
 #    packages.lock.json (RedisManager\packages.lock.json for RedisManager.exe).
@@ -150,7 +149,7 @@ if (-not $NoService) {
 
 # 3. Redis in the pinned MSYS2 environment.
 & (Join-Path $PSScriptRoot 'build-msys2.ps1') -Root $msysRoot -Cache $cache -Version $Version `
-    -Tarball $tarball -WorkDir $work -PublishDir $publish
+    -Tarball $tarball -SourceCommit $sourceCommit -WorkDir $work -PublishDir $publish
 $package = if ($NoService) { "$dist-msys2" } else { "$dist-msys2-with-Service" }
 & (Join-Path $PSScriptRoot 'check-exes.ps1') -Dist (Join-Path $work $package) -Version $Version
 
@@ -165,7 +164,8 @@ try {
             ForEach-Object { $sums += "$(Get-Sha256 $_.FullName)  $folder/$($_.Name)" }
     }
     [IO.File]::WriteAllText((Join-Path $work 'SHA256SUMS'), ($sums -join "`n") + "`n")
-    $report = @("Redis $Version local build", "toolchain.lock sha256 $(Get-Sha256 $lockPath)", '', 'pacman -Q:')
+    $report = @("Redis $Version local build", "source: github.com/redis/redis commit $sourceCommit", "source archive sha256 $(Get-Sha256 $tarball)",
+        "toolchain.lock sha256 $(Get-Sha256 $lockPath)", "source.lock sha256 $(Get-Sha256 $sourceLock)", '', 'pacman -Q:')
     $report += & (Join-Path $msysRoot 'usr\bin\pacman.exe') --config /dev/null -Q   # see msys2-env.ps1
     if ($LASTEXITCODE -ne 0) { throw 'pacman -Q failed' }
     [IO.File]::WriteAllLines((Join-Path $work 'toolchain-report.txt'), $report)

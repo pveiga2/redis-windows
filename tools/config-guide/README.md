@@ -15,13 +15,13 @@ The `config-guide-linux` and `config-guide` jobs in
 GitHub build (Manual Build Redis); `scripts/build-local.ps1 -Guide` runs the
 same steps on a PC:
 
-1. **extract** (Linux job): reads `src/config.c` from the release tarball,
+1. **extract** (Linux job): reads `src/config.c` from the Redis source archive,
    with the `standardConfig` table (names, aliases, types, flags, defaults,
    ranges, enum values), the directives handled outside it (`include`,
    `rename-command`, `user`, `loadmodule`, `sentinel`) and the configs of
    modules compiled into the server, plus the sections and descriptions of
    `redis.conf`.
-2. **verify on Linux**: builds the same tarball on Linux and runs every check
+2. **verify on Linux**: builds the same source on Linux and runs every check
    there. That's the reference for what upstream Redis does.
 3. **verify on Windows** (Windows job): the same checks against the MSYS2
    build from the release zip. For each option: startup with its default,

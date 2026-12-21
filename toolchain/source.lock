@@ -1,0 +1,27 @@
+# Where the Redis source comes from, and the git that fetches it. The release
+# workflow (.github/workflows/build-redis.yml) and local builds
+# (scripts/build-local.ps1) both read this file through
+# scripts/redis-source.ps1, so they build exactly the same source.
+#
+# The source is the official repository, https://github.com/redis/redis, at the
+# commit its version tag points to: fetched with git, checked against the
+# commit below, and exported with `git archive`. Before fetching, the script
+# also checks that the tag on GitHub still points to that commit, and stops if
+# it doesn't. (The tarballs on download.redis.io add the source of the Redis 8
+# modules and a module block in redis.conf; this build has never used either.)
+#
+# Kept apart from toolchain.lock: that file's hash names the MSYS2 environment
+# folder, which a new Redis version shouldn't replace.
+#
+# To add a Redis version, look up the commit its tag points to:
+#   git ls-remote https://github.com/redis/redis refs/tags/<version> "refs/tags/<version>^{}"
+# (the ^{} line, if there is one, is the commit of an annotated tag) and add a
+# redis line. Keep the old lines, so older versions can still be rebuilt.
+#
+# Format: one entry per line, fields separated by spaces.
+#   mingit <release tag> <file> <sha256>   (github.com/git-for-windows/git releases: portable Git for Windows)
+#   redis <version> <commit>               (github.com/redis/redis: the commit the tag <version> points to)
+
+mingit v2.56.1.windows.2 MinGit-2.56.1.2-64-bit.zip e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28
+
+redis 8.12.2 048c952b2e2625af56ed152431a18556804a322d
