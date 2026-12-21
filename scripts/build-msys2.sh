@@ -149,7 +149,7 @@ cd ..
 # Basic package (without service)
 mkdir -p "$dist-msys2"
 find "redis-$version" -mindepth 1 -maxdepth 2 -type f -regex '.*\(\.exe\|\.conf\)' -exec cp -f "{}" "$dist-msys2" \;
-cp "$repo/README.md" "$repo/README.zh_CN.md" "$repo/start.bat" /usr/bin/msys-2.0.dll /usr/bin/msys-gcc_s-seh-1.dll /usr/bin/msys-stdc++-6.dll "$dist-msys2"
+cp "$repo/README.md" "$repo/README.zh_CN.md" "$repo/LICENSE" "$repo/start.bat" /usr/bin/msys-2.0.dll /usr/bin/msys-gcc_s-seh-1.dll /usr/bin/msys-stdc++-6.dll "$dist-msys2"
 for library in crypto ssl; do
   mapfile -t dlls < <(pacman --config /dev/null -Ql libopenssl | awk -v prefix="/usr/bin/msys-$library-" 'index($2, prefix) == 1 && $2 ~ /[.]dll$/ {print $2}')
   if (( ${#dlls[@]} != 1 )); then
