@@ -4,8 +4,11 @@
 
 Compiled from official Redis source for Windows.
 
+> [!NOTE]
+> **Built on the work of the [redis-windows](https://github.com/redis-windows/redis-windows) team.** This project started as a fork of theirs and would not have been possible without their inspiration and groundwork: the automated MSYS2 build of Redis, its packaging, and the original `RedisService`. Thank you! See [Credits](#credits).
+
 > [!WARNING]
-> **Unofficial build, no warranty, no production claim.** Everything here is provided "AS IS", without warranties or conditions of any kind, under the [Apache License 2.0](LICENSE). The maintainers make no claim that these builds are fit for production or for any other purpose, and accept no responsibility or liability for any loss or damage from using them. If you use them, in production or anywhere else, that is your own decision and your own risk. See the [Disclaimer](#disclaimer).
+> **Unofficial build, no warranty, no production claim.** Everything here is provided "AS IS", without warranties or conditions of any kind. The maintainers make no claim that these builds are fit for production or for any other purpose, and accept no responsibility or liability for any loss or damage from using them. If you use them, in production or anywhere else, that is your own decision and your own risk. See the [Disclaimer](#disclaimer).
 
 ## Quick Start
 
@@ -37,7 +40,8 @@ Each release has two zips. `Redis-<version>-Windows-x64-msys2.zip` holds the Red
 | `start.bat` | Double-click to run `redis-server.exe redis.conf` from the zip's folder |
 | `redis.conf` | Default server configuration (loopback only, port 6379, at most 2000 clients). See the [configuration guide](docs/config) |
 | `sentinel.conf` | Example Sentinel configuration |
-| `LICENSE` | The Apache License 2.0 of this repository, with its disclaimer of warranty and limitation of liability |
+| `LICENSE`, `NOTICE` | The Apache License 2.0 of this repository's own files, with its disclaimer of warranty and limitation of liability, and the credit to the redis-windows team |
+| `THIRD-PARTY-NOTICES.md`, `licenses\` | The licenses of Redis, the DLLs and the other third-party parts, and where their source code is (see [License](#license)) |
 | `msys-*.dll` | Runtime libraries the Redis programs need; keep them next to the exes (see [Requirements](#requirements)) |
 
 The examples below are for Command Prompt, run from the folder the zip was extracted to. In PowerShell, put `.\` in front of the program name (`.\redis-cli.exe PING`). The Redis programs take absolute paths in the `/cygdrive/<drive>/...` form (see [Option 2](#option-2-redis-serverexe-direct)); relative paths work as they are.
@@ -218,7 +222,7 @@ Checked from the import tables of the 8.12.2 release files.
 
 **Exploit protection.** The Redis programs are marked DEP-compatible (64-bit Windows enforces DEP for them in any case). They are not built for ASLR: MSYS2's `fork()` emulation, which Redis uses for background saves, needs the program at the same address in both processes, so don't force "Mandatory ASLR" on them in Windows Exploit Protection. GCC can't build Control Flow Guard. `RedisService.exe` has ASLR (high entropy), DEP and Control Flow Guard. `RedisManager.exe` has ASLR (high entropy) and DEP; it holds only .NET code, which Control Flow Guard doesn't apply to. Every exe has an application manifest: targets Windows 10 and later, accepts long paths, and runs with the rights of whoever starts it (never asks for elevation), except `RedisManager.exe`, which asks for administrator rights. The release build checks all of this (`scripts/check-exes.ps1`).
 
-**Icon.** Every exe carries the project icon, `assets/redis-windows.ico` (drawn from `assets/redis-windows.svg`), a yellow R on a dark tile. It is this fork's own mark, not the Redis logo.
+**Icon.** Every exe carries the project icon, `assets/redis-windows.ico` (drawn from `assets/redis-windows.svg`), a yellow R on a dark tile. It is this project's own mark, not the Redis logo.
 
 **Build information.** `RedisService.exe --version` prints the Redis version, what `redis-server.exe` next to it reports, the commit of this repository it was built from and the SHA-256 of `toolchain/toolchain.lock`. `RedisManager.exe` records the same and shows it under About.
 
@@ -534,15 +538,32 @@ The [wiki](https://github.com/pveiga2/redis-windows/wiki) has this documentation
 
 English | [简体中文](README.zh_CN.md)
 
-## Acknowledgements
+## Credits
 
-This fork builds on the work of the [redis-windows](https://github.com/redis-windows/redis-windows) maintainers. Code comments and messages were translated to English. Thank you!
+**The [redis-windows](https://github.com/redis-windows/redis-windows) team.** This project would not have been possible without them. They worked out how to build Redis for Windows with MSYS2 automatically, packaged it, wrote the original `RedisService`, and shared all of it under the Apache License 2.0. This project started as a fork of their repository and still builds on that groundwork. If it is useful to you, please give [their project](https://github.com/redis-windows/redis-windows) a star too. Thank you!
 
-本仓库 fork 自 [redis-windows](https://github.com/redis-windows/redis-windows)，建立在原维护者的工作之上。代码注释和提示信息已翻译为英文。衷心感谢！
+本项目最初 fork 自 [redis-windows](https://github.com/redis-windows/redis-windows)。没有 redis-windows 团队的启发和奠基工作，就不会有本项目。衷心感谢！
+
+It also stands on the work of:
+
+- [Redis](https://github.com/redis/redis), by Salvatore Sanfilippo, Redis Ltd. and its contributors: the software itself
+- [MSYS2](https://www.msys2.org) and [Cygwin](https://cygwin.com), the compiler environment and the runtime that let Redis run on Windows
+- [OpenSSL](https://openssl-library.org), [GCC](https://gcc.gnu.org) and [.NET](https://github.com/dotnet/dotnet)
+
+## License
+
+| What | License |
+|------|---------|
+| This repository's own files, `RedisService.exe`, `RedisManager.exe` | [Apache License 2.0](LICENSE), the license of redis-windows, which this project started from ([NOTICE](NOTICE)) |
+| The Redis programs, `redis.conf`, `sentinel.conf` | Redis's own: RSALv2, SSPLv1 or AGPLv3, at your choice. This project redistributes them, slightly modified, under the AGPLv3 |
+| The `msys-*.dll` files, the .NET runtime inside `RedisService.exe`, and the libraries inside the Redis programs | Their own licenses |
+| The option descriptions in `docs/config` | Redis's, as they are quoted from its `redis.conf` |
+
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) has the details: each component, its license, what this project changes in Redis, and where the source code is. The zips carry the full license texts in their `licenses` folder.
 
 ## Disclaimer
 
-This project is not affiliated with, endorsed by, or sponsored by Redis Ltd. These are not official Redis releases, and Redis Ltd does not support Redis on Windows. The license provided here (Apache License 2.0) applies only to this repository, not to the official Redis project; Redis itself is under its own licenses.
+This project is not affiliated with, endorsed by, or sponsored by Redis Ltd. These are not official Redis releases, and Redis Ltd does not support Redis on Windows. The Apache License 2.0 applies only to this repository's own files, not to Redis, which is under its own licenses (see [License](#license)). Redis is a registered trademark of Redis Ltd. Any rights therein are reserved to Redis Ltd.
 
 **No warranty, no liability.** Everything in this repository and in its releases (source code, scripts, programs, configuration files, documentation and the configuration guide) is provided on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied, including, without limitation, any warranties or conditions of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A PARTICULAR PURPOSE. In no event shall the maintainers or contributors be liable for any damages arising from its use, as set out in sections 7 and 8 of the [LICENSE](LICENSE).
 

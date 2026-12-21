@@ -40,4 +40,7 @@ Invoke-Generator @('render', '--options', "$Guide\options.json", '--windows', "$
     '--linux', "$Guide\results-linux.json", '--upstream-conf', "$Guide\redis.conf.upstream",
     '--packaged-conf', "$Guide\redis.conf.packaged", '--out', "$Guide\out\config")
 New-Item -ItemType Directory -Force "$Guide\out\config\data" | Out-Null
+# The guide quotes redis.conf, so Redis's license texts go with it.
+Copy-Item -Force -LiteralPath (Join-Path $Dist 'licenses\redis\LICENSE.txt') -Destination "$Guide\out\config\REDIS-LICENSE.txt"
+Copy-Item -Force -LiteralPath (Join-Path $Dist 'licenses\redis\REDISCONTRIBUTIONS.txt') -Destination "$Guide\out\config\"
 Copy-Item -Force "$Guide\results-windows.json", "$Guide\results-linux.json" "$Guide\out\config\data\"

@@ -1,3 +1,4 @@
+// From redis-windows (https://github.com/redis-windows/redis-windows, Apache License 2.0); changed since, see NOTICE.
 using RedisService.Logging;
 
 namespace RedisService.CommandLine;

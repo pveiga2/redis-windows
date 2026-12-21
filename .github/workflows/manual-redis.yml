@@ -1,3 +1,4 @@
+# From redis-windows (https://github.com/redis-windows/redis-windows, Apache License 2.0); changed since, see NOTICE.
 name: Manual Build Redis
 
 # The release button: builds, tests and (with "Publish" ticked) releases the
