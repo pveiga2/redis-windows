@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Run this on your own PC after the release workflow has published a release.
-    It downloads SHA256SUMS and both zips from the release, checks every hash
+    It downloads SHA256SUMS and every zip it lists from the release, checks every hash
     (the zips and every exe and dll inside them), checks GitHub's build
     provenance with `gh attestation verify` when the GitHub CLI is installed,
     and only then signs SHA256SUMS with `ssh-keygen -Y sign -n file`.
@@ -17,9 +17,10 @@
 .EXAMPLE
     .\scripts\sign-release.ps1 -Tag 8.12.2
     .\scripts\sign-release.ps1 -Tag 8.12.2 -KeyFile E:\keys\id_ed25519 -Upload
+    .\scripts\sign-release.ps1 -Repo pveiga2/phpredis-windows -Tag 6.3.0-php8.5-r1 -Upload
 #>
 param(
-    # Release tag, e.g. 8.12.2
+    # Release tag, e.g. 8.12.2 (or 6.3.0-php8.5-r1 for phpredis-windows)
     [Parameter(Mandatory = $true)][string]$Tag,
     # owner/repo of the release
     [string]$Repo = 'pveiga2/redis-windows',
@@ -41,7 +42,12 @@ if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent (Split-Path -Parent 
 $ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is slow with it
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-if ($Tag -notmatch '^\d+\.\d+\.\d+$') { throw "Tag '$Tag' is not a Redis version like 8.12.2" }
+# Redis releases are tagged like 8.12.2; other repositories (for example
+# phpredis-windows, 6.3.0-php8.5-r1) use their own scheme. The tag goes into
+# a URL and a folder name, so only plain characters are accepted.
+if ($Repo -eq 'pveiga2/redis-windows' -and $Tag -notmatch '^\d+\.\d+\.\d+$') { throw "Tag '$Tag' is not a Redis version like 8.12.2" }
+if ($Tag -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$' -or $Tag -match '\.\.') { throw "Tag '$Tag' is not a usable release tag" }
+if ($Repo -notmatch '^[0-9A-Za-z_.-]+/[0-9A-Za-z_.-]+$') { throw "Repo '$Repo' is not in the form owner/name" }
 if (-not (Test-Path $KeyFile)) { throw "SSH key not found: $KeyFile (pass -KeyFile)" }
 if (-not (Get-Command ssh-keygen -ErrorAction SilentlyContinue)) { throw 'ssh-keygen not found (Windows OpenSSH client or Git for Windows provides it)' }
 
@@ -90,7 +96,7 @@ if (Get-Command gh -ErrorAction SilentlyContinue) {
         & gh attestation verify (Join-Path $OutDir $zip.Name) --repo $Repo
         if ($LASTEXITCODE -ne 0) { throw "Build provenance check failed for $($zip.Name)" }
     }
-    Write-Output 'Build provenance verified for both zips.'
+    Write-Output "Build provenance verified for all $($zips.Count) zips."
 }
 else {
     Write-Output 'GitHub CLI (gh) not found: skipping the build provenance check.'
