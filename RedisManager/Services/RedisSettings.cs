@@ -88,6 +88,16 @@ internal sealed class RedisSettings
     /// <summary>The "logfile" value; empty = standard output (RedisService's log files).</summary>
     public string LogFile { get; set; } = "";
 
+    /// <summary>The snapshot file in the data folder ("dbfilename"; read only).</summary>
+    public string DbFileName { get; set; } = "dump.rdb";
+    /// <summary>The change log's folder in the data folder ("appenddirname"; read only).</summary>
+    public string AppendDirName { get; set; } = "appendonlydir";
+    /// <summary>The change log's base name ("appendfilename"; read only).</summary>
+    public string AppendFileName { get; set; } = "appendonly.aof";
+
+    /// <summary>The change log (append-only file) is on.</summary>
+    public bool AppendOnly => Persistence is Persistence.SnapshotsAndLog or Persistence.LogOnly;
+
     /// <summary>Other files that redis.conf includes: settings there can override these.</summary>
     public List<string> Includes { get; set; } = [];
 
@@ -136,6 +146,9 @@ internal sealed class RedisSettings
         settings.MaxClients = int.TryParse(Value(file, "maxclients"), NumberStyles.None, CultureInfo.InvariantCulture, out var clients) ? clients : 10000;
         settings.LogLevel = Value(file, "loglevel")?.ToLowerInvariant() ?? "notice";
         settings.LogFile = Value(file, "logfile") ?? "";
+        settings.DbFileName = Value(file, "dbfilename") is { Length: > 0 } dbFile ? dbFile : "dump.rdb";
+        settings.AppendDirName = Value(file, "appenddirname") is { Length: > 0 } appendDir ? appendDir : "appendonlydir";
+        settings.AppendFileName = Value(file, "appendfilename") is { Length: > 0 } appendFile ? appendFile : "appendonly.aof";
         settings.Includes = file.All("include").Select(d => d.Value).ToList();
         return settings;
     }

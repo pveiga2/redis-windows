@@ -52,6 +52,8 @@ internal sealed class RedisConfigFile
     {
         get
         {
+            if (_lines.Count == 0)
+                return ""; // an empty file stays empty
             var text = string.Join(_newLine, _lines);
             return _endsWithNewLine ? text + _newLine : text;
         }
@@ -207,47 +209,133 @@ internal sealed class RedisConfigFile
 
     /// <summary>
     /// Splits a redis.conf line into arguments the way Redis does
-    /// (sdssplitargs): double quotes with backslash escapes, single quotes
-    /// without. Comment and blank lines give no arguments.
+    /// (sdssplitargs): double quotes with backslash escapes (\n, \xHH, ...),
+    /// single quotes with only \' escaped. Comment and blank lines give no
+    /// arguments. A line Redis can't read (unbalanced quotes) gives the
+    /// arguments read so far; <see cref="TryTokenize"/> tells.
     /// </summary>
     public static List<string> Tokenize(string line)
     {
-        var tokens = new List<string>();
-        var trimmed = line.Trim();
-        if (trimmed.Length == 0 || trimmed[0] == '#')
-            return tokens;
+        TryTokenize(line, out var tokens);
+        return tokens;
+    }
+
+    /// <summary>Like <see cref="Tokenize"/>; false when Redis would refuse the line ("Unbalanced quotes").</summary>
+    public static bool TryTokenize(string line, out List<string> tokens)
+    {
+        tokens = [];
+        // Redis trims spaces, tabs and line ends and skips comment lines.
+        var text = line.Trim(' ', '\t', '\r', '\n');
+        if (text.Length == 0 || text[0] == '#')
+            return true;
 
         var i = 0;
-        while (i < trimmed.Length)
+        while (true)
         {
-            while (i < trimmed.Length && char.IsWhiteSpace(trimmed[i]))
+            while (i < text.Length && IsSpace(text[i]))
                 i++;
-            if (i >= trimmed.Length)
-                break;
+            if (i >= text.Length)
+                return true;
+
             var current = new StringBuilder();
-            var quote = trimmed[i] is '"' or '\'' ? trimmed[i++] : '\0';
-            while (i < trimmed.Length)
+            var inDouble = false;
+            var inSingle = false;
+            while (true)
             {
-                var c = trimmed[i];
-                if (quote == '"' && c == '\\' && i + 1 < trimmed.Length)
+                if (inDouble)
                 {
-                    var next = trimmed[++i];
-                    current.Append(next switch { 'n' => '\n', 'r' => '\r', 't' => '\t', 'a' => '\a', 'b' => '\b', _ => next });
-                    i++;
-                    continue;
+                    if (i >= text.Length)
+                        return Unbalanced(tokens, current);
+                    var c = text[i];
+                    if (c == '\\' && i + 3 < text.Length && text[i + 1] == 'x' && IsHex(text[i + 2]) && IsHex(text[i + 3]))
+                    {
+                        current.Append((char)Convert.ToInt32(text.Substring(i + 2, 2), 16));
+                        i += 3;
+                    }
+                    else if (c == '\\' && i + 1 < text.Length)
+                    {
+                        i++;
+                        current.Append(text[i] switch { 'n' => '\n', 'r' => '\r', 't' => '\t', 'b' => '\b', 'a' => '\a', var other => other });
+                    }
+                    else if (c == '"')
+                    {
+                        // The closing quote must be followed by a space or the end.
+                        if (i + 1 < text.Length && !IsSpace(text[i + 1]))
+                            return Unbalanced(tokens, current);
+                        i++;
+                        break;
+                    }
+                    else
+                    {
+                        current.Append(c);
+                    }
                 }
-                if (quote != '\0' && c == quote)
+                else if (inSingle)
                 {
-                    i++;
-                    break;
+                    if (i >= text.Length)
+                        return Unbalanced(tokens, current);
+                    var c = text[i];
+                    if (c == '\\' && i + 1 < text.Length && text[i + 1] == '\'')
+                    {
+                        i++;
+                        current.Append('\'');
+                    }
+                    else if (c == '\'')
+                    {
+                        if (i + 1 < text.Length && !IsSpace(text[i + 1]))
+                            return Unbalanced(tokens, current);
+                        i++;
+                        break;
+                    }
+                    else
+                    {
+                        current.Append(c);
+                    }
                 }
-                if (quote == '\0' && char.IsWhiteSpace(c))
-                    break;
-                current.Append(c);
+                else
+                {
+                    if (i >= text.Length || IsSpace(text[i]) || text[i] == '\0')
+                        break;
+                    if (text[i] == '"')
+                        inDouble = true;
+                    else if (text[i] == '\'')
+                        inSingle = true;
+                    else
+                        current.Append(text[i]);
+                }
                 i++;
             }
             tokens.Add(current.ToString());
         }
-        return tokens;
+    }
+
+    private static bool Unbalanced(List<string> tokens, StringBuilder current)
+    {
+        tokens.Add(current.ToString());
+        return false;
+    }
+
+    private static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\r' or '\v' or '\f';
+
+    private static bool IsHex(char c) => c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F';
+
+    /// <summary>
+    /// Lines Redis would refuse at startup because of their quotes, as
+    /// "line 12: ...". The editor saves nothing while there are any.
+    /// </summary>
+    public List<string> Problems()
+    {
+        var problems = new List<string>();
+        for (var i = 0; i < _lines.Count; i++)
+        {
+            if (!TryTokenize(_lines[i], out var tokens))
+            {
+                var text = _lines[i].Trim();
+                if (tokens.Count > 1 && Secrets.Contains(tokens[0], StringComparer.OrdinalIgnoreCase))
+                    text = tokens[0] + " (value hidden)";
+                problems.Add($"line {i + 1}: {(text.Length > 80 ? text.Substring(0, 80) + "..." : text)}");
+            }
+        }
+        return problems;
     }
 }

@@ -17,15 +17,11 @@ namespace RedisManager.UI;
 internal sealed class ConfigEditorForm : Form
 {
     private readonly RedisServiceInfo _service;
-    private readonly IReadOnlyList<RedisServiceInfo> _otherServices;
-    private readonly HashSet<int> _listeningPorts;
-    private readonly long _totalMemory = NativeMethods.TotalPhysicalMemory();
-    private readonly byte[] _originalBytes;
-    private readonly RedisConfigFile _file;
+    /// <summary>The file as read, the other services, ports and memory: what the checks need.</summary>
+    private readonly EditorContext _context;
     private readonly RedisSettings _original;
     private readonly PortMode _portMode;
-
-    private enum PortMode { InConfig, OnCommandLine, Fixed }
+    private readonly long _totalMemory;
 
     // Connections
     private readonly RadioButton _thisPc = new() { Text = "This PC only (recommended)", AutoSize = true };
@@ -61,7 +57,7 @@ internal sealed class ConfigEditorForm : Form
     // General
     private readonly NumericUpDown _databases = new() { Minimum = 1, Maximum = 10000, Width = Theme.S(90) };
     private readonly Label _databasesHelp = Help("");
-    private readonly List<int>? _usedDatabases;
+    private readonly IReadOnlyList<int>? _usedDatabases;
     private readonly NumericUpDown _maxClients = new() { Minimum = 1, Maximum = 100000, Width = Theme.S(90) };
     private readonly ComboBox _logLevel = new() { DropDownStyle = ComboBoxStyle.DropDownList };
 
@@ -76,18 +72,17 @@ internal sealed class ConfigEditorForm : Form
     public SavePlan? Plan { get; private set; }
 
     /// <param name="usedDatabases">The database numbers that hold keys now, or null if Redis couldn't be asked.</param>
-    public ConfigEditorForm(RedisServiceInfo service, IReadOnlyList<RedisServiceInfo> allServices, HashSet<int> listeningPorts, List<int>? usedDatabases)
+    public ConfigEditorForm(RedisServiceInfo service, IReadOnlyList<RedisServiceInfo> allServices, HashSet<int> listeningPorts,
+        List<int>? usedDatabases)
     {
-        _usedDatabases = usedDatabases;
         _service = service;
-        _otherServices = allServices.Where(s => !s.Name.Equals(service.Name, StringComparison.OrdinalIgnoreCase)).ToList();
-        _listeningPorts = listeningPorts;
-        _originalBytes = File.ReadAllBytes(service.ConfigFile!);
-        _file = RedisConfigFile.Parse(_originalBytes);
-        _original = RedisSettings.Read(_file);
-        _portMode = !service.PortOnCommandLine ? PortMode.InConfig
-            : service.Kind == ServiceKind.RedisService ? PortMode.OnCommandLine
-            : PortMode.Fixed;
+        var others = allServices.Where(s => !s.Name.Equals(service.Name, StringComparison.OrdinalIgnoreCase)).Select(OtherService.From).ToList();
+        _context = EditorContext.Create(service, File.ReadAllBytes(service.ConfigFile!), others, listeningPorts,
+            NativeMethods.TotalPhysicalMemory(), usedDatabases);
+        _original = _context.Original;
+        _portMode = _context.PortMode;
+        _totalMemory = _context.TotalMemory;
+        _usedDatabases = usedDatabases;
 
         Text = $"Redis settings: {service.Name}";
         Font = Theme.UiFont;
@@ -707,8 +702,6 @@ internal sealed class ConfigEditorForm : Form
     {
         var s = Current();
         settings = s;
-        var errors = new List<string>();
-        var warnings = new List<string>();
 
         // Enable what belongs to the current choices.
         _addresses.Enabled = true;
@@ -717,129 +710,43 @@ internal sealed class ConfigEditorForm : Form
         _memory.Enabled = _memoryUnit.Enabled = _limitMemory.Checked;
         _policy.Enabled = true;
 
-        // Connections
-        if (_network.Checked && _addresses.CheckedItems.Count == 0)
-            errors.Add("Connections: tick at least one address that other computers should use, or choose \"This PC only\".");
-        if (s.ReachableFromNetwork && s.Password == null && !s.UsesAcl)
-            errors.Add("Connections: Redis can be reached from the network, so it needs a password. Set one on the Password tab.");
-        if (s.ReachableFromNetwork && s.Access != _original.Access)
-            warnings.Add($"Other computers can connect once Windows Firewall allows port {s.Port}; Redis Manager doesn't change the firewall.");
-        var port = (int)_port.Value;
-        var portChanged = port != CurrentPort;
-        if (portChanged)
-        {
-            var owner = _otherServices.FirstOrDefault(o => o.Port == port);
-            if (owner != null)
-                errors.Add($"Port {port} is already used by the Redis service \"{owner.Name}\".");
-            else if (_listeningPorts.Contains(port))
-                warnings.Add($"Something on this PC already listens on port {port}; Redis can't start while it does.");
-            warnings.Add($"Change REDIS_PORT to {port} in the website's .env file too.");
-        }
-
-        // Password
-        if (passwordOn)
-        {
-            var changed = s.Password != _original.Password;
-            if (_password.Text.Length == 0)
-                errors.Add("Password: enter a password, or untick \"Require a password\".");
-            else if (changed && RedisSettings.CheckPassword(_password.Text) is { } problem)
-                errors.Add("Password: " + problem);
-            else if (_password.Text != _confirm.Text)
-                errors.Add("Password: the two passwords are not the same.");
-            else if (!changed && RedisSettings.CheckPassword(_password.Text) != null)
-                warnings.Add($"The current password is weak (shorter than {RedisSettings.MinPasswordLength} characters or unusual characters). Consider generating a new one.");
-            if (changed && errors.Count == 0)
-                warnings.Add("Change REDIS_PASSWORD in the website's .env file to the new password at the same time.");
-        }
-        else if (!_original.UsesAcl && _original.Password != null)
-        {
-            warnings.Add("Redis will accept connections without a password.");
-        }
-
-        // Memory
-        var others = _otherServices.Select(o => new KeyValuePair<string, long>(o.Name, OtherLimit(o))).ToList();
-        _memoryInfo.Text = MemoryInfoText(others);
-        if (_limitMemory.Checked)
-        {
-            if (s.MaxMemoryBytes < (long)RedisSettings.MinMemoryMb << 20)
-                errors.Add($"Memory: the limit must be at least {RedisSettings.MinMemoryMb} MB.");
-            else if (_totalMemory > 0 && s.MaxMemoryBytes > _totalMemory)
-                errors.Add($"Memory: the limit is more than this PC has ({RedisSettings.DescribeMemory(_totalMemory)}).");
-            else if (_totalMemory > 0)
-            {
-                var total = s.MaxMemoryBytes + others.Where(o => o.Value > 0).Sum(o => o.Value);
-                if (total > _totalMemory * 3 / 4)
-                    warnings.Add($"All Redis services together may use {RedisSettings.DescribeMemory(total)}, more than 3/4 of this PC's {RedisSettings.DescribeMemory(_totalMemory)}. Windows and the website need memory too.");
-                if (s.Persistence != Persistence.None && s.MaxMemoryBytes * 2 > _totalMemory * 9 / 10)
-                    warnings.Add("Each snapshot needs a second copy of the data in memory on Windows. With this limit, a snapshot may fail when Redis is full.");
-            }
-        }
-        else
-        {
-            warnings.Add("No memory limit: Redis may use all the memory of this PC. A limit is recommended.");
-        }
+        // Help texts that follow the choices.
+        _memoryInfo.Text = MemoryInfoText(_context.Others);
         _policyHelp.Text = PolicyHelp(s.Policy, _limitMemory.Checked);
-
-        // Saving data
         _snapshotHelp.Text = "Redis writes all its data to dump.rdb from time to time: " +
                              RedisSettings.DescribeSaveRules(s.SaveRules.Count > 0 ? s.SaveRules : [.. RedisSettings.DefaultSaveRules]) +
                              ". After a crash, the changes since the last snapshot are lost.";
-        if (s.Persistence == Persistence.None && _original.Persistence != Persistence.None)
-            warnings.Add("Redis will not save any data: after every restart it starts empty, and users are logged out if sessions are stored in it.");
-
-        // General
         _databasesHelp.Text = DatabasesHelp(s.Databases);
-        var highestUsed = _usedDatabases is { Count: > 0 } ? _usedDatabases.Max() : -1;
-        if (highestUsed >= s.Databases)
-            errors.Add($"Databases: database {highestUsed} holds data now, so Redis needs at least {highestUsed + 1}. With fewer, Redis would refuse to start, because its saved data uses that number.");
-        else if (s.Databases < _original.Databases && _usedDatabases == null)
-            warnings.Add($"Redis isn't answering now, so Redis Manager can't check which databases hold data. If saved data uses database {s.Databases} or higher, Redis won't start, and the previous settings are put back.");
-        if (s.Databases < _original.Databases && errors.Count == 0)
-            warnings.Add($"Apps must only use databases 0 to {s.Databases - 1} (in Laravel: REDIS_DB and REDIS_CACHE_DB in .env). A higher number gives them an error.");
-        if (s.MaxClients > RedisSettings.MaxClientsLimit)
-            errors.Add($"Clients: at most {RedisSettings.MaxClientsLimit:N0} on Windows (this build serves about 2,040 connections at once).");
 
-        if (_original.Includes.Count > 0)
-            warnings.Add($"redis.conf includes other files ({string.Join(", ", _original.Includes)}); settings in them may override the ones here.");
+        var result = SettingsReview.Check(_context, s, new EditorInput
+        {
+            NetworkWithoutAddress = _network.Checked && _addresses.CheckedItems.Count == 0,
+            PasswordOn = passwordOn,
+            PasswordText = _password.Text,
+            ConfirmText = _confirm.Text,
+            LimitMemory = _limitMemory.Checked
+        });
 
-        var changes = Changes(_original, s);
-        if (errors.Count > 0)
-            _messages.SetMessage(string.Join("\r\n", errors.Concat(warnings)), Banner.Style.Error);
-        else if (warnings.Count > 0)
-            _messages.SetMessage(string.Join("\r\n", warnings), Banner.Style.Warning);
+        var changes = SettingsReview.Changes(_context, _original, s);
+        if (result.Errors.Count > 0)
+            _messages.SetMessage(string.Join("\r\n", result.Errors.Concat(result.Warnings)), Banner.Style.Error);
+        else if (result.Warnings.Count > 0)
+            _messages.SetMessage(string.Join("\r\n", result.Warnings), Banner.Style.Warning);
         else
             _messages.SetMessage(changes.Count == 0 ? "No changes yet." : $"{changes.Count} change{(changes.Count == 1 ? "" : "s")}. Click Save... to review {(changes.Count == 1 ? "it" : "them")}.",
                 changes.Count == 0 ? Banner.Style.Info : Banner.Style.Success);
 
-        _save.Enabled = errors.Count == 0 && changes.Count > 0;
-        return errors.Count == 0;
+        _save.Enabled = result.Ok && changes.Count > 0;
+        return result.Ok;
     }
 
-    /// <summary>The port Redis listens on now (command line or redis.conf).</summary>
-    private int CurrentPort => _service.PortOnCommandLine && _service.Port is int p ? p : _original.Port;
-
-    private string MemoryInfoText(List<KeyValuePair<string, long>> others)
+    private string MemoryInfoText(IReadOnlyList<OtherService> others)
     {
         var text = _totalMemory > 0 ? $"This PC has {RedisSettings.DescribeMemory(_totalMemory)} of memory." : "";
         if (others.Count > 0)
             text += (text.Length > 0 ? " " : "") + "Other Redis services: " +
-                    string.Join(", ", others.Select(o => $"{o.Key} {(o.Value > 0 ? RedisSettings.DescribeMemory(o.Value) : o.Value == 0 ? "no limit" : "unknown")}")) + ".";
+                    string.Join(", ", others.Select(o => $"{o.Name} {(o.MemoryLimit > 0 ? RedisSettings.DescribeMemory(o.MemoryLimit) : o.MemoryLimit == 0 ? "no limit" : "unknown")}")) + ".";
         return text + (text.Length > 0 ? " " : "") + "Redis needs some memory beyond its data, too.";
-    }
-
-    /// <summary>Another service's memory limit in bytes: 0 = none, -1 = unknown.</summary>
-    private static long OtherLimit(RedisServiceInfo service)
-    {
-        try
-        {
-            if (service.ConfigFile == null || !File.Exists(service.ConfigFile))
-                return -1;
-            return RedisSettings.Read(RedisConfigFile.Load(service.ConfigFile)).MaxMemoryBytes;
-        }
-        catch (Exception)
-        {
-            return -1;
-        }
     }
 
     private static string PolicyHelp(string policy, bool limited)
@@ -859,30 +766,6 @@ internal sealed class ConfigEditorForm : Form
         return limited ? text : "Applies only with a memory limit. " + text;
     }
 
-    /// <summary>The list for the review: what changes, from what to what.</summary>
-    private List<SettingChange> Changes(RedisSettings before, RedisSettings after)
-    {
-        var list = new List<SettingChange>();
-        void Add(string setting, string a, string b, bool stopFirst = false)
-        {
-            if (a != b)
-                list.Add(new SettingChange(setting, a, b, stopFirst));
-        }
-        Add("Who can connect", RedisSettings.DescribeAccess(before), RedisSettings.DescribeAccess(after), stopFirst: true);
-        if (_portMode != PortMode.Fixed)
-            Add("Port", CurrentPort.ToString(CultureInfo.InvariantCulture), after.Port.ToString(CultureInfo.InvariantCulture), stopFirst: true);
-        Add("Close idle connections after", DescribeTimeout(before.IdleTimeoutSeconds), DescribeTimeout(after.IdleTimeoutSeconds));
-        if (!before.UsesAcl && before.Password != after.Password)
-            list.Add(new SettingChange("Password", before.Password == null ? "none" : "set", after.Password == null ? "none" : before.Password == null ? "set" : "changed", true));
-        Add("Memory limit", RedisSettings.DescribeMemory(before.MaxMemoryBytes), RedisSettings.DescribeMemory(after.MaxMemoryBytes));
-        Add("When the limit is reached", RedisSettings.DescribePolicy(before.Policy), RedisSettings.DescribePolicy(after.Policy));
-        Add("Saving data", RedisSettings.DescribePersistence(before), RedisSettings.DescribePersistence(after));
-        Add("Number of databases", before.Databases.ToString(CultureInfo.InvariantCulture), after.Databases.ToString(CultureInfo.InvariantCulture));
-        Add("Clients at most", before.MaxClients.ToString("N0", CultureInfo.InvariantCulture), after.MaxClients.ToString("N0", CultureInfo.InvariantCulture));
-        Add("Log detail", RedisSettings.DescribeLogLevel(before.LogLevel), RedisSettings.DescribeLogLevel(after.LogLevel));
-        return list;
-    }
-
     private string DatabasesHelp(int count)
     {
         var text = $"Redis keeps separate numbered databases, 0 to {count - 1}; programs choose one by its number (in Laravel: REDIS_DB, default 0, and REDIS_CACHE_DB, default 1). Redis's default is 16. Changes apply after a restart.";
@@ -895,8 +778,6 @@ internal sealed class ConfigEditorForm : Form
         return text + $" Holding data now: database{(list.Count == 1 ? "" : "s")} {names}.";
     }
 
-    private static string DescribeTimeout(int seconds) => seconds == 0 ? "never" : $"{seconds} s";
-
     #endregion
 
     #region Save and restore
@@ -905,24 +786,10 @@ internal sealed class ConfigEditorForm : Form
     {
         if (!Check(out var settings))
             return;
-        var changes = Changes(_original, settings);
-        if (changes.Count == 0)
+        if (SettingsReview.Changes(_context, _original, settings).Count == 0)
             return;
 
-        var file = _file.Clone();
-        settings.WriteChanges(_original, file, writePort: _portMode == PortMode.InConfig);
-        var plan = new SavePlan
-        {
-            Service = _service,
-            ConfigFile = _service.ConfigFile!,
-            OriginalBytes = _originalBytes,
-            NewBytes = file.ToBytes(),
-            Changes = changes,
-            NewCommandLinePort = _portMode == PortMode.OnCommandLine && settings.Port != CurrentPort ? settings.Port : null,
-            NewHost = ConnectHost(settings.BindFor()),
-            NewPort = _portMode == PortMode.InConfig ? settings.Port : _portMode == PortMode.OnCommandLine ? settings.Port : CurrentPort,
-            NewPassword = settings.UsesAcl ? _service.Password : settings.Password
-        };
+        var plan = SettingsReview.Plan(_context, settings);
         if (Review(plan))
         {
             Plan = plan;
@@ -937,15 +804,6 @@ internal sealed class ConfigEditorForm : Form
         return review.ShowDialog(this) == DialogResult.OK;
     }
 
-    /// <summary>The address to check Redis on, from the bind addresses (as RedisService picks it).</summary>
-    private static string ConnectHost(List<string> bind)
-    {
-        var addresses = bind.Select(b => b.TrimStart('-')).Where(a => a.Length > 0).ToList();
-        if (addresses.Count == 0 || addresses.Any(a => a is "*" or "0.0.0.0" or "::*" or "::"))
-            return "127.0.0.1";
-        return addresses.FirstOrDefault(a => a.StartsWith("127.", StringComparison.Ordinal)) ?? addresses[0];
-    }
-
     private void RestoreBackup()
     {
         using var dialog = new BackupListForm(_service.ConfigFile!);
@@ -953,42 +811,35 @@ internal sealed class ConfigEditorForm : Form
             return;
 
         byte[] bytes;
-        RedisSettings restored;
+        SavePlan plan;
         try
         {
             bytes = File.ReadAllBytes(dialog.Selected.Path);
-            restored = RedisSettings.Read(RedisConfigFile.Parse(bytes));
+            plan = SettingsReview.RestorePlan(_context, bytes, dialog.Selected.Path, dialog.Selected.Time);
         }
         catch (Exception ex)
         {
             ResultDialog.ShowFailure(this, "Restore a backup", ex);
             return;
         }
-        if (bytes.SequenceEqual(_originalBytes))
+        if (bytes.SequenceEqual(_context.OriginalBytes))
         {
             MessageBox.Show(this, "This backup is the same as the current redis.conf; there is nothing to restore.", "Restore a backup",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-
-        // A port on the command line wins over the file: the backup can't change it.
-        if (_portMode != PortMode.InConfig)
-            restored.Port = CurrentPort;
-        var changes = Changes(_original, restored);
-        changes.Add(new SettingChange("Whole file", "current redis.conf", $"backup of {dialog.Selected.Time:yyyy-MM-dd HH:mm:ss}",
-            needsStopFirst: true));
-        var plan = new SavePlan
+        var restoredFile = RedisConfigFile.Parse(bytes);
+        var problem = restoredFile.Problems() is { Count: > 0 } lines
+            ? "This backup has lines with quotes Redis can't read, so Redis would not start with it: " + string.Join("; ", lines) + "."
+            : !_original.AppendOnly && RedisSettings.Read(restoredFile).AppendOnly && plan.SeedAppendOnly == null
+                ? "It turns on the change log, and the data folder of this service is unknown, so Redis Manager can't start the log from the saved data. Redis would start empty."
+                : null;
+        if (problem != null)
         {
-            Service = _service,
-            ConfigFile = _service.ConfigFile!,
-            OriginalBytes = _originalBytes,
-            NewBytes = bytes,
-            Changes = changes,
-            NewHost = ConnectHost(restored.BindFor()),
-            NewPort = _portMode == PortMode.InConfig ? restored.Port : CurrentPort,
-            NewPassword = restored.UsesAcl ? _service.Password : restored.Password,
-            RestoredFrom = dialog.Selected.Path
-        };
+            MessageBox.Show(this, "This backup can't be restored now. " + problem, "Restore a backup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (Review(plan))
         {
             Plan = plan;

@@ -872,7 +872,7 @@ internal sealed class MainForm : Form
             return;
         }
 
-        await Run(service, "Settings", (s, progress) => ConfigSaver.Apply(plan, progress), showSuccessDialog: true);
+        await Run(service, "Settings", (s, progress) => ConfigSaver.Apply(plan, progress, WindowsServiceControl.Instance), showSuccessDialog: true);
     }
 
     private async void SetStartMode(StartMode mode)
