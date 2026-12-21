@@ -1,3 +1,5 @@
+using RedisService.Native;
+
 namespace RedisManager.Services;
 
 /// <summary>What the Add dialog asks RedisService.exe to install.</summary>
@@ -31,6 +33,8 @@ internal sealed class InstallContext
     public ICollection<int> ListeningPorts { get; set; } = [];
     /// <summary>The redis.conf a new config file is copied from, or null if there is none.</summary>
     public string? Template { get; set; }
+    /// <summary>What keeps the new service's account from running the programs, or null.</summary>
+    public AccessItem? ProgramFolderProblem { get; set; }
 }
 
 /// <summary>The checks of the Add dialog and the RedisService.exe install arguments; kept apart from the window so they can be tested.</summary>
@@ -153,6 +157,10 @@ internal static class InstallCheck
             if (RedisPaths.SamePath(request.LogFolder, context.ProgramFolder))
                 errors.Add("Use a log folder other than the program folder.");
         }
+
+        // What install can grant is only announced; what it can't would stop the service from starting.
+        if (context.ProgramFolderProblem is { CanFix: false } problem)
+            warnings.Add($"The service's account can't {problem.NeedText} the {problem.What} {problem.Path}, so the service would not start. {problem.Note} {problem.WhyNotFixed}".Replace("  ", " "));
 
         if (request.Account == "LocalSystem")
             warnings.Add("Local System can do anything on this PC; a Redis security hole would then be one for the whole PC. Use it only if the default account can't work.");
