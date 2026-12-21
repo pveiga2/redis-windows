@@ -11,3 +11,6 @@ scripts/*.bat text eol=crlf
 # Icon: embedded into the exes byte for byte.
 *.ico binary
 assets/redis-windows.svg text eol=lf
+# License texts: shipped as they are.
+toolchain/licenses/*.txt text eol=lf
+toolchain/licenses/COPYING.NEWLIB text eol=lf

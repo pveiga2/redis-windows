@@ -77,13 +77,20 @@ if ! grep -q 'Salvatore Sanfilippo' "$out/redis/source-notices.txt" || ! grep -q
 fi
 
 # The DLLs from MSYS2. The runtime's package has Cygwin's license statement and
-# the GPL, but not the LGPL 3.0 text (taken from libargp's package) or newlib's
-# notices (kept in toolchain/licenses: newlib's COPYING.NEWLIB, version 4.4.0, as
-# Debian ships it, with two notes that point to Debian's copies of the GPL and LGPL).
+# the GPL, but not the LGPL 3.0 text (taken from libargp's package) or the
+# notices of its BSD-licensed parts (kept in toolchain/licenses, for one version).
+runtime=$(ls -d "$msys"/var/lib/pacman/local/msys2-runtime-[0-9]*)
+runtime=$(basename "$runtime")
+runtime=${runtime#msys2-runtime-}
+if ! head -1 "$repo/toolchain/licenses/cygwin-source-notices.txt" | grep -qF "Cygwin ${runtime%-*} "; then
+  echo "toolchain/licenses is not for msys2-runtime $runtime: update it (see its README.md)" >&2
+  exit 1
+fi
 copy "$msys/usr/share/doc/Cygwin/CYGWIN_LICENSE" msys2-runtime/CYGWIN_LICENSE.txt
 copy "$msys/usr/share/doc/Cygwin/COPYING" msys2-runtime/COPYING.txt
 copy "$msys/usr/share/licenses/libargp/COPYING.LESSERv3" msys2-runtime/COPYING.LIB.txt
 copy "$repo/toolchain/licenses/COPYING.NEWLIB" msys2-runtime/COPYING.NEWLIB.txt
+copy "$repo/toolchain/licenses/cygwin-source-notices.txt" msys2-runtime/cygwin-source-notices.txt
 copy "$msys/usr/share/licenses/libopenssl/LICENSE.txt" openssl/LICENSE.txt
 copy "$msys/usr/share/licenses/gcc-libs/COPYING3" gcc/COPYING3.txt
 copy "$msys/usr/share/licenses/gcc-libs/COPYING.LIB" gcc/COPYING.LIB.txt
