@@ -455,13 +455,14 @@ It is harmless, but 3168 can't be reached either: Windows refuses new connection
 
 ## Technical Details
 
+- Source: [github.com/redis/redis](https://github.com/redis/redis), fetched with git at the commit of the version's tag, pinned in `toolchain/source.lock`
 - Build toolchain: MSYS2, every package pinned in `toolchain/toolchain.lock`
 - Service wrapper: .NET 10.0
 - Path handling: RedisService auto-converts Windows ↔ Cygwin paths
 
 ## Building Locally
 
-Local builds use exactly the toolchain of the release build: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in [`toolchain/toolchain.lock`](toolchain/toolchain.lock), the .NET SDK in `global.json` and NuGet packages in `packages.lock.json` (and `RedisManager/packages.lock.json`). CI and local builds run the same scripts and refuse to build if the installed packages don't match the lock exactly.
+Local builds use exactly the toolchain of the release build: every MSYS2 package, Python and the Linux reference image are pinned with SHA-256 in [`toolchain/toolchain.lock`](toolchain/toolchain.lock), the .NET SDK in `global.json` and NuGet packages in `packages.lock.json` (and `RedisManager/packages.lock.json`). CI and local builds run the same scripts and refuse to build if the installed packages don't match the lock exactly. Both take the Redis source from [github.com/redis/redis](https://github.com/redis/redis) with git, at the commit pinned in [`toolchain/source.lock`](toolchain/source.lock) for that version, using the portable Git (MinGit) pinned there too; the build stops if the version's tag on GitHub no longer points to that commit.
 
 ```powershell
 # From the checkout; everything goes under its parent folder (-Workspace to change it)
@@ -480,7 +481,7 @@ For a double-click instead: `scripts\rebuild.bat` builds (options are passed on,
 
 GitHub Actions only runs when started by hand: pull requests don't build there. Test changes locally with `-Test` (and `-ServiceTests` where installing a service is allowed). The release workflow builds and tests everything again on GitHub before it publishes.
 
-GitHub has one workflow to start, **Manual Build Redis** (Actions > Manual Build Redis > Run workflow). It builds and tests the Redis version typed in and, with *Publish* ticked, releases it; [`build-redis.yml`](.github/workflows/build-redis.yml) is the build recipe it runs. To move to a new Redis version: change [`.github/redis_latest_version.txt`](.github/redis_latest_version.txt) and the version box's default in `manual-redis.yml` together, build and test locally, merge, then run Manual Build Redis with *Publish* and *Mark as Latest Release* ticked.
+GitHub has one workflow to start, **Manual Build Redis** (Actions > Manual Build Redis > Run workflow). It builds and tests the Redis version typed in and, with *Publish* ticked, releases it; [`build-redis.yml`](.github/workflows/build-redis.yml) is the build recipe it runs. To move to a new Redis version: add a line with its commit to [`toolchain/source.lock`](toolchain/source.lock) (the file says how to look it up), change [`.github/redis_latest_version.txt`](.github/redis_latest_version.txt) and the version box's default in `manual-redis.yml` together, build and test locally, merge, then run Manual Build Redis with *Publish* and *Mark as Latest Release* ticked.
 
 `RedisManager.Tests` holds the unit tests of `RedisManager.exe`: the `redis.conf` editor (every setting, comments and line endings kept, the quoting rules of Redis), that `RedisService.exe` reads the port and password the editor writes, the checks of Add and Settings, and saving with a fake service that fails at every step, to prove the previous file and the running service always come back. They run on .NET 10 against the Windows-independent source files, so `dotnet test RedisManager.Tests` works on any machine in seconds and touches no service; `-Test` runs them first.
 
@@ -498,7 +499,7 @@ Needs only Windows PowerShell and, for `RedisService.exe` and `RedisManager.exe`
 | `<workspace>\work\build-<version>\test-results.txt`, `test-tmp\` | Test results and the tests' working files (with `-Test`) |
 | `<workspace>\work\test-suite-<version>\results.txt`, `logs\` | Redis test suite results and one log per unit (with `-FullTests`) |
 | `<workspace>\toolchain\` | The pinned MSYS2 (one folder per lock), Python and the test suite's tools |
-| `<workspace>\_cache\`, `<workspace>\_downloads\` | Downloaded packages, source tarballs and release zips |
+| `<workspace>\_cache\`, `<workspace>\_downloads\` | Downloaded packages and release zips |
 
 Builds of the same commit are meant to have identical code on any machine: the build ID comes from the source date instead of the host name and time, and the build folder is not recorded. `scripts/compare-builds.py` compares two builds section by section.
 

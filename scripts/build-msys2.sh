@@ -1,9 +1,12 @@
 #!/bin/bash
-# Builds Redis from the official release tarball and packages it, inside the
-# pinned MSYS2 environment. The release workflow and local builds both run this
-# script through scripts/build-msys2.ps1, so the build steps are the same too.
+# Builds Redis from the official source and packages it, inside the pinned
+# MSYS2 environment. The source is the redis/redis commit pinned in
+# toolchain/source.lock, exported by scripts/redis-source.ps1. The release
+# workflow and local builds both run this script through
+# scripts/build-msys2.ps1, so the build steps are the same too.
 #
-# Usage: build-msys2.sh <version> <tarball> <work-dir> [<publish dir: RedisService.exe, RedisManager.exe>]
+# Usage: build-msys2.sh <version> <source .tar.gz> <work-dir> [<publish dir: RedisService.exe, RedisManager.exe>]
+# REDIS_SOURCE_COMMIT: the redis/redis commit of the source (for the exes' details).
 # Leaves in <work-dir>:
 #   Redis-<version>-Windows-x64-msys2/  and .zip
 #   Redis-<version>-Windows-x64-msys2-with-Service/ and .zip (if a publish dir is given)
@@ -15,6 +18,11 @@ tarball=$(cygpath -ua "$2")
 work=$(cygpath -ua "$3")
 publish=${4:+$(cygpath -ua "$4")}
 repo=$(cd "$(dirname "$0")/.." && pwd)
+source_commit=${REDIS_SOURCE_COMMIT:-}
+if [[ ! $source_commit =~ ^[0-9a-f]{40}$ ]]; then
+  echo "REDIS_SOURCE_COMMIT must be the full redis/redis commit of the source (got '$source_commit')" >&2
+  exit 1
+fi
 dist=Redis-$version-Windows-x64
 
 # Same messages, sort order and dates whatever the PC's language and time zone.
@@ -45,8 +53,9 @@ sed -i 's/__GNU_VISIBLE/1/' /usr/include/dlfcn.h
 
 tar -xzf "$tarball"
 # Fixed build ID: by default Redis builds it from the host name and the time of
-# the build. Taking the time from the source instead makes every build of the
-# same version get the same ID, wherever it is built.
+# the build. Taking the time from the source instead (git archive gives every
+# file the commit's date) makes every build of the same version get the same
+# ID, wherever it is built.
 SOURCE_DATE_EPOCH=$(stat -c %Y "redis-$version/src/version.h")
 export SOURCE_DATE_EPOCH
 
@@ -100,7 +109,7 @@ BEGIN
       VALUE "ProductName", "Redis $redis_version for Windows (redis-windows fork build)"
       VALUE "ProductVersion", "$redis_version"
       VALUE "LegalCopyright", "Copyright (c) 2009-Present, Redis Ltd. Licensed under RSALv2, SSPLv1 or AGPLv3."
-      VALUE "Comments", "Not an official Redis Ltd release. Built from the official Redis $redis_version source release with MSYS2: https://github.com/pveiga2/redis-windows"
+      VALUE "Comments", "Not an official Redis Ltd release. Built with MSYS2 from the official Redis $redis_version source, github.com/redis/redis commit $source_commit: https://github.com/pveiga2/redis-windows"
     END
   END
   BLOCK "VarFileInfo"
@@ -129,9 +138,10 @@ cd ..
 # identical string literals aren't merged across LTO partitions, so
 # `init == SDS_NOINIT` in sds.c fails and DUMP of a large bitmap memcpys from
 # the SDS_NOINIT literal and crashes.
-# Build Redis core only. The official release tarball bundles the Redis 8
-# modules (RedisJSON, RediSearch, ...), which don't build on MSYS2; "core"
-# skips them (GitHub's source archive never had them).
+# Build Redis core only: "core" skips the Redis 8 modules (RedisJSON,
+# RediSearch, ...), which don't build on MSYS2. The git source has only their
+# build scripts, which would download them; the download.redis.io tarballs
+# bundle their source.
 # FD_SETSIZE=4096: Redis uses select() here, and MSYS2's default FD_SETSIZE of
 # 1024 is below maxclients (3168); a client fd past it overwrote memory and
 # crashed the server at ~1,140 connections.
@@ -159,8 +169,9 @@ for library in crypto ssl; do
   cp "${dlls[0]}" "$dist-msys2"
 done
 sed -i 's/pidfile \/var\/run/pidfile ./' "$dist-msys2/redis.conf"
-# The release tarball's redis.conf loads the bundled modules, which we don't
-# build; comment those lines out so Redis can start.
+# The download.redis.io tarballs' redis.conf loads the bundled modules, which
+# we don't build. The git source's doesn't; this stays as a guard so a
+# loadmodule line can never stop Redis from starting.
 sed -i 's/^loadmodule /# loadmodule /' "$dist-msys2/redis.conf"
 if grep -q '^loadmodule ' "$dist-msys2/redis.conf"; then
   echo "redis.conf still loads modules" >&2
