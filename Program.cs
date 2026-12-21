@@ -504,7 +504,15 @@ public class RedisBackgroundService : BackgroundService
 
         _processManager.ProcessExited += OnProcessExited;
 
-        var started = await _processManager.StartAsync(cancellationToken);
+        // A stop request doesn't cancel the start. Windows shows the service
+        // as Running before this method has finished, so clients can already
+        // use Redis and a stop can arrive while Redis is still starting (CI
+        // stopped it 0.25 s after the start). Cancelling here would fail the
+        // start, the host would then skip StopAsync, and Redis would end
+        // without the SHUTDOWN that saves its data. Finishing the start (well
+        // under a second) lets the host go straight on to StopAsync, which
+        // stops Redis cleanly.
+        var started = await _processManager.StartAsync(CancellationToken.None);
         if (!started)
         {
             _events.LogError(ServiceEvents.StartFailed,
@@ -518,7 +526,9 @@ public class RedisBackgroundService : BackgroundService
             BuildInfo.RedisVersion, _processManager.ProcessId, _config.ConfigFilePath,
             _config.Port is int port ? $", port {port}" : "");
 
-        await base.StartAsync(cancellationToken);
+        // Not cancellable either: with a cancelled token the background task
+        // ends at once and the start fails the same way.
+        await base.StartAsync(CancellationToken.None);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
