@@ -4709,7 +4709,7 @@
    "facts": {
     "mem_allocator": "jemalloc-5.3.0",
     "multiplexing_api": "epoll",
-    "os": "Linux 7.0.0-1024-azure x86_64"
+    "os": "Linux 7.0.0-1021-aws x86_64"
    },
    "ok": true,
    "summary": "allocator `jemalloc-5.3.0`, event loop `epoll`, Lua works"
@@ -4729,7 +4729,7 @@
   },
   "connections": {
    "details": [
-    "PING round trip (median of 20) with N connections open: 1: 0.03 ms, 100: 0.03 ms, 500: 0.04 ms, 1000: 0.03 ms, 1500: 0.03 ms, 2000: 0.05 ms, 2500: 0.04 ms, 3000: 0.05 ms",
+    "PING round trip (median of 20) with N connections open: 1: 0.03 ms, 100: 0.04 ms, 500: 0.03 ms, 1000: 0.04 ms, 1500: 0.03 ms, 2000: 0.03 ms, 2500: 0.04 ms, 3000: 0.04 ms",
     "Opening the connections took 0 s"
    ],
    "facts": {
@@ -4741,15 +4741,15 @@
      ],
      [
       100,
-      0.03
-     ],
-     [
-      500,
       0.04
      ],
      [
-      1000,
+      500,
       0.03
+     ],
+     [
+      1000,
+      0.04
      ],
      [
       1500,
@@ -4757,7 +4757,7 @@
      ],
      [
       2000,
-      0.05
+      0.03
      ],
      [
       2500,
@@ -4765,7 +4765,7 @@
      ],
      [
       3000,
-      0.05
+      0.04
      ]
     ],
     "served": 3000,

@@ -4738,35 +4738,35 @@
   "connections": {
    "details": [
     "Accepting client connection: accept: No buffer space available",
-    "PING round trip (median of 20) with N connections open: 1: 0.13 ms, 100: 0.42 ms, 500: 1.62 ms, 1000: 3.19 ms, 1500: 4.80 ms, 2000: 6.30 ms",
-    "Opening the connections took 164 s"
+    "PING round trip (median of 20) with N connections open: 1: 0.18 ms, 100: 0.45 ms, 500: 1.54 ms, 1000: 3.88 ms, 1500: 4.79 ms, 2000: 7.58 ms",
+    "Opening the connections took 107 s"
    ],
    "facts": {
     "alive": true,
     "latency_ms": [
      [
       1,
-      0.13
+      0.18
      ],
      [
       100,
-      0.42
+      0.45
      ],
      [
       500,
-      1.62
+      1.54
      ],
      [
       1000,
-      3.19
+      3.88
      ],
      [
       1500,
-      4.8
+      4.79
      ],
      [
       2000,
-      6.3
+      7.58
      ]
     ],
     "served": 2046,

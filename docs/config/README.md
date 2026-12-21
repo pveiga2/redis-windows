@@ -5,7 +5,7 @@ Every configuration option of Redis 8.12.2, checked against this fork's Windows 
 The option descriptions and configuration excerpts are quoted from Redis's `redis.conf`, Copyright (c) Redis Ltd. and contributors, and stay under Redis's licenses ([REDIS-LICENSE.txt](REDIS-LICENSE.txt), [REDISCONTRIBUTIONS.txt](REDISCONTRIBUTIONS.txt)). The rest is under this project's [Apache License 2.0](../../LICENSE).
 
 - Windows build tested: `8.12.2` on `MSYS_NT-10.0-26100 3.6.12-50c44b7c.x86_64 x86_64`
-- Reference: the same source built on Linux (`Linux 7.0.0-1024-azure x86_64`), so the guide can tell Windows quirks from upstream behaviour.
+- Reference: the same source built on Linux (`Linux 7.0.0-1021-aws x86_64`), so the guide can tell Windows quirks from upstream behaviour.
 - 227 options from `src/config.c` plus 5 directives handled separately, and the options built-in modules register.
 
 ## How each option was checked
@@ -107,7 +107,7 @@ Details from the Windows run:
 
 - BGSAVE, AOF rewrite, reload: BGSAVE with 200,000 keys: ok (Background saving started) / AOF rewrite after CONFIG SET appendonly yes: ok / Restart loads the data back (200,001 keys from AOF+RDB preamble): ok
 - `maxclients 10000`: You requested maxclients of 10000 requiring at least 10032 max file descriptors. / Server can't set maximum open files to 10032 because of OS error: Operation not permitted. / Current maximum open files is 3200. maxclients has been reduced to 3168 to compensate for low ulimit. If you need higher maxclients increase 'ulimit -n'. / CONFIG SET maxclients 10000: ERR CONFIG SET failed (possibly related to argument 'maxclients') - The operating system is not able to handle the specified number of clients, try with 3168 / CONFIG SET maxclients 100, then back to 3168: OK / OK
-- Many clients at once (up to 3000): Accepting client connection: accept: No buffer space available / PING round trip (median of 20) with N connections open: 1: 0.13 ms, 100: 0.42 ms, 500: 1.62 ms, 1000: 3.19 ms, 1500: 4.80 ms, 2000: 6.30 ms / Opening the connections took 164 s
+- Many clients at once (up to 3000): Accepting client connection: accept: No buffer space available / PING round trip (median of 20) with N connections open: 1: 0.18 ms, 100: 0.45 ms, 500: 1.54 ms, 1000: 3.88 ms, 1500: 4.79 ms, 2000: 7.58 ms / Opening the connections took 107 s
 - Unix socket: redis-cli -s redis.sock PING: PONG / Native (non-MSYS2) client on the socket file: failed: connect: WSAECONNREFUSED (connection refused)
 - Replication (same host): disk-based sync, 50,000 keys then a live write: ok / diskless sync, 50,000 keys then a live write: ok / diskless load, 50,000 keys then a live write: ok
 
@@ -149,17 +149,6 @@ The release zips ship the upstream redis.conf with these changes:
 + # With 2000, a client past the limit gets Redis's 'max number of clients
 + # reached' error instead. Raise it only after testing that many connections.
 + maxclients 2000
-```
-
-```diff
-- loadmodule ./modules/redisbloom/redisbloom.so
-- loadmodule ./modules/redisearch/redisearch.so
-- loadmodule ./modules/redisjson/rejson.so
-- loadmodule ./modules/redistimeseries/redistimeseries.so
-+ # loadmodule ./modules/redisbloom/redisbloom.so
-+ # loadmodule ./modules/redisearch/redisearch.so
-+ # loadmodule ./modules/redisjson/rejson.so
-+ # loadmodule ./modules/redistimeseries/redistimeseries.so
 ```
 
 ## Running as a Windows service
