@@ -32,6 +32,12 @@ on:
         description: 'Publish build artifacts to Releases'
         default: false
         type: boolean
+      # Test builds leave the configuration guide out, and releases make it again
+      # only if something it depends on changed. This makes it in any case.
+      regenerate_guide:
+        description: 'Regenerate the guide (otherwise releases do it only when needed)'
+        default: false
+        type: boolean
 
 # One release run at a time: a second one waits instead of racing the first
 # for the tag and the push to main.
@@ -52,4 +58,5 @@ jobs:
       make_latest: ${{ inputs.make_latest }}
       prerelease: ${{ inputs.prerelease }}
       publish_release: ${{ inputs.publish_release }}
+      regenerate_guide: ${{ inputs.regenerate_guide }}
     secrets: inherit
