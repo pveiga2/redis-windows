@@ -367,6 +367,7 @@ internal sealed class ConfigEditorForm : Form
         var amount = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         _memory.Margin = new Padding(0, 0, Theme.S(6), 0);
         amount.Controls.Add(_memory);
+        _memoryUnit.Margin = Padding.Empty; // as high as the number beside it
         amount.Controls.Add(_memoryUnit);
         page.Field("At most", amount);
         page.HelpText(_memoryInfo);

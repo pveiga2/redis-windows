@@ -360,6 +360,8 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         app.ExpectNoDialog();
     }
 
+    private static readonly string[] SettingsPages = { "Connections", "Password", "Memory", "Saving data", "General" };
+
     [Test("Settings: every tab opens and fits, and without a change there is nothing to save")]
     public void SettingsTabs()
     {
@@ -369,7 +371,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         Keyboard.Press(Keys.E, Keys.ControlKey);
         var settings = app.Dialog("Redis settings: " + A);
         var before = File.ReadAllBytes(Machine.ConfigFile(A));
-        foreach (var tab in new[] { "Connections", "Password", "Memory", "Saving data", "General" })
+        foreach (var tab in SettingsPages)
         {
             settings.Tab(tab);
             Layout.Check(settings);
@@ -708,6 +710,40 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         Expect.Soon(() => Main.Text().Contains($"port {app.Row(A).Port}") || Main.Text().Contains(":" + app.Row(A).Port), "the details show the port");
     }
 
+    [Test("Details: stay scrolled where they are while the service restarts and the list refreshes")]
+    public void DetailsKeepTheirPlace()
+    {
+        machine.Ensure(A, PortA);
+        app.WaitFor(A, "Running", "Responding");
+        app.Select(A);
+        Main.Tab("Details");
+        Panel(out var before);
+        Expect.That(before == 0, $"The details of a service that was just selected start {before} pixels down.");
+        ScrollDown(Panel(out _), 6);
+        Expect.Soon(() => { Panel(out before); return before > 0; }, "the details scroll down", 5);
+
+        app.Use(A, "Restart");
+        app.Dialog("Restart Redis service").Answer(OK);
+        Expect.Soon(() => app.Row(A).Status == "Restarting...", "the list shows the restart", 5);
+        app.WaitFor(A, "Running", "Responding");
+        Thread.Sleep(6000); // at least one more refresh of the list
+        Panel(out var after);
+        Expect.Same(before, after, "How far the details are scrolled down");
+
+        // The part of the page that scrolls; found again each time, as the lines are made new.
+        IntPtr Panel(out int scrolled)
+        {
+            var panel = ParentOf(Main.All().First(e => e.Kind == Kind.Text && e.Name == "Description").Handle);
+            while (!HasStyle(panel, WS_VSCROLL))
+            {
+                Expect.That(panel != Main.Handle && panel != IntPtr.Zero, "The details have no scroll bar.");
+                panel = ParentOf(panel);
+            }
+            Expect.That(ScrollRange(panel, out scrolled, out _), "Windows doesn't know how far the details are scrolled.");
+            return panel;
+        }
+    }
+
     [Test("Small window: with the smallest size, nothing is covered or lost")]
     public void SmallestSize()
     {
@@ -742,20 +778,25 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
                 app.Stop();
                 app.Start();
                 var where = $"{screen[0]}x{screen[1]}";
-                void Look(Dialog window, params string[] alwaysInView)
+                void Look(Dialog window, string page, params string[] alwaysInView)
                 {
-                    problems.AddRange(Layout.Problems(window, alwaysInView).Select(p => $"{where}, \"{window.Title}\": {p}"));
-                    report.Picture($"screen-{where}-{window.Title.Split(':')[0].Replace(" ", "-").ToLowerInvariant()}");
+                    problems.AddRange(Layout.Problems(window, alwaysInView).Select(p => $"{where}, \"{window.Title}\"{(page == "" ? "" : ", " + page)}: {p}"));
+                    report.Picture($"screen-{where}-{(window.Title.Split(':')[0] + " " + page).Trim().Replace(" ", "-").ToLowerInvariant()}");
                 }
                 app.WaitFor(A, "Running", "Responding");
-                Look(Main);
+                Look(Main, "");
                 Keyboard.Press(Keys.N, Keys.ControlKey);
-                Look(app.Dialog("Add a Redis service"), "Install", "Cancel");
+                Look(app.Dialog("Add a Redis service"), "", "Install", "Cancel");
                 Keyboard.Press(Keys.Escape);
                 app.Reset();
                 app.Select(A);
                 Keyboard.Press(Keys.E, Keys.ControlKey);
-                Look(app.Dialog("Redis settings: " + A));
+                var settings = app.Dialog("Redis settings: " + A);
+                foreach (var tab in SettingsPages)
+                {
+                    settings.Tab(tab);
+                    Look(settings, tab, "Save...", "Cancel");
+                }
                 Keyboard.Press(Keys.Escape);
                 app.Reset();
             }

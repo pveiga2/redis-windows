@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace RedisManager.UiTests;
@@ -12,6 +13,7 @@ internal static class Layout
     /// <param name="alwaysInView">Buttons that must show without scrolling.</param>
     public static List<string> Problems(Dialog window, params string[] alwaysInView)
     {
+        WaitForRest(window);
         var problems = new List<string>();
         var area = Screen.FromHandle(window.Handle).WorkingArea;
         var outer = Win32.WindowRect(window.Handle);
@@ -86,6 +88,21 @@ internal static class Layout
             }
         }
         return problems;
+    }
+
+    /// <summary>A page that was just opened still moves its controls and may get its scroll bar a moment later.</summary>
+    private static void WaitForRest(Dialog window)
+    {
+        string Look() => string.Join(" ", Win32.Children(window.Handle).Select(c => $"{c}{Win32.WindowRect(c)}{Win32.HasStyle(c, Win32.WS_VSCROLL)}"));
+        var before = Look();
+        for (var i = 0; i < 10; i++)
+        {
+            Thread.Sleep(300);
+            var now = Look();
+            if (now == before)
+                return;
+            before = now;
+        }
     }
 
     /// <summary>Two pixels of the frame may be missing; nobody sees that.</summary>

@@ -127,6 +127,13 @@ internal static class Win32
         return known;
     }
 
+    /// <summary>Scrolls a window down, like clicks on the lower arrow of its scroll bar.</summary>
+    public static void ScrollDown(IntPtr window, int clicks)
+    {
+        for (var i = 0; i < clicks; i++)
+            PostMessage(window, 0x0115, new IntPtr(1), IntPtr.Zero); // WM_VSCROLL, SB_LINEDOWN
+    }
+
     /// <summary>Asks a window to close, like its X button.</summary>
     // WM_SYSCOMMAND with SC_CLOSE, as the X sends it; a bare WM_CLOSE counts as "closed by Task Manager", which asks nothing.
     public static void PostClose(IntPtr window) => PostMessage(window, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
