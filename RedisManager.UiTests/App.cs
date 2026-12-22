@@ -108,7 +108,7 @@ internal sealed class App(string exe)
 
     public void WaitFor(string service, string status, string redis = "", double seconds = 60) =>
         Expect.Soon(() => FindRow(service) is { } row && row.Status == status && row.Redis == redis,
-            $"the list shows {service} as \"{status}{(redis.Length > 0 ? ", " + redis : "")}\" (it shows: {FindRow(service)})", seconds);
+            () => $"the list shows {service} as \"{status}{(redis.Length > 0 ? ", " + redis : "")}\" (it shows: {FindRow(service)})", seconds);
 
     public void ExpectButtons(string service, string on, string off)
     {
@@ -116,7 +116,7 @@ internal sealed class App(string exe)
         void Check(string names, bool enabled)
         {
             foreach (var name in names.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(n => n.Trim()))
-                Expect.Soon(() => Main.Button(name).Enabled == enabled, $"the button \"{name}\" is {(enabled ? "active" : "greyed out")} for {service} ({FindRow(service)})", 5);
+                Expect.Soon(() => Main.Button(name).Enabled == enabled, () => $"the button \"{name}\" is {(enabled ? "active" : "greyed out")} for {service} ({FindRow(service)})", 5);
         }
         Check(on, true);
         Check(off, false);

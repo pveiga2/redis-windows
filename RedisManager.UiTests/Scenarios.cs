@@ -73,7 +73,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
             Expect.Soon(() => !add.Button("Install").Enabled, $"Install is greyed out for the {field.ToLowerInvariant()} \"{value}\"", 5);
             Expect.Contains(reason, add.Text(), $"The message about the {field.ToLowerInvariant()} \"{value}\"");
             add.Field(field).Enter(before);
-            Expect.Soon(() => add.Button("Install").Enabled, $"Install is possible again with the {field.ToLowerInvariant()} \"{before}\" ({add.Text()})", 5);
+            Expect.Soon(() => add.Button("Install").Enabled, () => $"Install is possible again with the {field.ToLowerInvariant()} \"{before}\" ({add.Text()})", 5);
         }
 
         add.Field("Service name").Enter(A);
@@ -339,7 +339,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
     /// <summary>Save..., the review, and the result.</summary>
     private void Save(Dialog settings, string service, Action<Dialog>? look = null, string expected = "Settings saved")
     {
-        Expect.Soon(() => settings.Button("Save...").Enabled, $"Save... can be clicked ({settings.Text()})", 5);
+        Expect.Soon(() => settings.Button("Save...").Enabled, () => $"Save... can be clicked ({settings.Text()})", 5);
         settings.Button("Save...").Click();
         var review = app.Dialog("Review the changes");
         Layout.Check(review);
@@ -431,7 +431,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         var settings = OpenSettings(A);
         void Refused(string reason)
         {
-            Expect.Soon(() => !settings.Button("Save...").Enabled && settings.Text().Contains(reason), $"Save... is greyed out and the window says \"{reason}\" ({settings.Text()})", 5);
+            Expect.Soon(() => !settings.Button("Save...").Enabled && settings.Text().Contains(reason), () => $"Save... is greyed out and the window says \"{reason}\" ({settings.Text()})", 5);
         }
 
         var port = settings.Field("Port").Value;
@@ -798,7 +798,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         }
         app.Reset();
         Main.Tab("Details");
-        Expect.Soon(() => app.Row(A).Status is "Running" or "Stopped", $"{A} comes to rest ({app.FindRow(A)})", 90);
+        Expect.Soon(() => app.Row(A).Status is "Running" or "Stopped", () => $"{A} comes to rest ({app.FindRow(A)})", 90);
         machine.Ensure(A, PortA);
         Expect.Same("still here", Redis.Of(A).Send("GET", "uitest:impatient"), "The key after all that");
         report.Line($"      ({done.Count} actions, seed {seed})");

@@ -34,7 +34,10 @@ internal static class Expect
     }
 
     /// <summary>Waits until something is true; Windows and Redis need their time.</summary>
-    public static void Soon(Func<bool> condition, string what, double seconds = 10)
+    public static void Soon(Func<bool> condition, string what, double seconds = 10) => Soon(condition, () => what, seconds);
+
+    /// <summary>The same, with a text that tells how things are at the end of the wait.</summary>
+    public static void Soon(Func<bool> condition, Func<string> what, double seconds = 10)
     {
         var watch = Stopwatch.StartNew();
         Exception? last = null;
@@ -51,9 +54,15 @@ internal static class Expect
                 last = ex;
             }
             if (watch.Elapsed.TotalSeconds > seconds)
-                throw new CheckFailedException($"Waited {seconds:0} s for this, in vain: {what}." + (last != null ? " " + last.Message : ""));
+                throw new CheckFailedException($"Waited {seconds:0} s for this, in vain: {Describe(what)}." + (last != null ? " " + last.Message : ""));
             Thread.Sleep(100);
         }
+    }
+
+    private static string Describe(Func<string> what)
+    {
+        try { return what(); }
+        catch (Exception ex) { return $"(can't be told: {ex.Message})"; }
     }
 }
 
