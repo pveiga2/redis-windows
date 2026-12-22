@@ -1,0 +1,15 @@
+<Project>
+
+	<!-- The version of this repository's own programs, RedisService.exe and
+	     RedisManager.exe: one number for both, because they are built from shared
+	     source files, ship in the same zip and only work as a pair. It has nothing
+	     to do with the Redis version, which the build passes as RedisVersion.
+	     This is the only place to change it. Raise it before a release in which
+	     either program changed: the last number for fixes, the middle one for new
+	     features, the first one when an existing setup has to be changed by hand.
+	     The release build stops if that was forgotten (scripts/release-tag.ps1). -->
+	<PropertyGroup>
+		<WindowsToolsVersion>1.0.0</WindowsToolsVersion>
+	</PropertyGroup>
+
+</Project>

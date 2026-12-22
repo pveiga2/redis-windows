@@ -7,9 +7,10 @@
 #
 # Usage: build-msys2.sh <version> <source .tar.gz> <work-dir> [<publish dir: RedisService.exe, RedisManager.exe>]
 # REDIS_SOURCE_COMMIT: the redis/redis commit of the source (for the exes' details).
+# REDIS_DIST: start of the package names, Redis-<version or release tag>-Windows-x64.
 # Leaves in <work-dir>:
-#   Redis-<version>-Windows-x64-msys2/  and .zip
-#   Redis-<version>-Windows-x64-msys2-with-Service/ and .zip (if a publish dir is given)
+#   $REDIS_DIST-msys2/  and .zip
+#   $REDIS_DIST-msys2-with-Service/ and .zip (if a publish dir is given)
 set -euo pipefail
 
 # Paths may be given in Windows form (D:\...); cygpath turns them into MSYS2 paths.
@@ -23,7 +24,7 @@ if [[ ! $source_commit =~ ^[0-9a-f]{40}$ ]]; then
   echo "REDIS_SOURCE_COMMIT must be the full redis/redis commit of the source (got '$source_commit')" >&2
   exit 1
 fi
-dist=Redis-$version-Windows-x64
+dist=${REDIS_DIST:?}
 
 # Same messages, sort order and dates whatever the PC's language and time zone.
 export LC_ALL=C TZ=UTC

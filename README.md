@@ -25,7 +25,9 @@ RedisManager.exe
 
 ## Included Programs
 
-Each release has two zips. `Redis-<version>-Windows-x64-msys2.zip` holds the Redis programs; `Redis-<version>-Windows-x64-msys2-with-Service.zip` holds the same plus `RedisService.exe` and `RedisManager.exe`.
+Each release has two zips. `Redis-<release>-Windows-x64-msys2.zip` holds the Redis programs; `Redis-<release>-Windows-x64-msys2-with-Service.zip` holds the same plus `RedisService.exe` and `RedisManager.exe`.
+
+**Versions.** The Redis programs have the official Redis version, for example 8.12.2. `RedisService.exe` and `RedisManager.exe` are this project's own programs and share a version of their own, starting at 1.0.0. A release is named `<Redis version>-r<number>`, for example `8.12.2-r2`: a higher number is a newer release of the same Redis version, for example with only the two programs updated. Up to release `8.12.2` (the first one, without a number) the two programs carried the Redis version, so 1.0.0 is newer than their "8.12.2".
 
 | File | Purpose |
 |------|---------|
@@ -179,7 +181,7 @@ net stop Redis
 net start Redis
 RedisService.exe uninstall
 
-rem Redis version, build commit and toolchain hash
+rem Version, the Redis version it shipped with, build commit and toolchain hash
 RedisService.exe --version
 ```
 
@@ -224,9 +226,9 @@ Checked from the import tables of the 8.12.2 release files.
 
 **Icon.** Every exe carries the project icon, `assets/redis-windows.ico` (drawn from `assets/redis-windows.svg`), a yellow R on a dark tile. It is this project's own mark, not the Redis logo.
 
-**Build information.** `RedisService.exe --version` prints the Redis version, what `redis-server.exe` next to it reports, the commit of this repository it was built from and the SHA-256 of `toolchain/toolchain.lock`. `RedisManager.exe` records the same and shows it under About.
+**Build information.** `RedisService.exe --version` prints its own version, the Redis version it shipped with, what `redis-server.exe` next to it reports, the commit of this repository it was built from and the SHA-256 of `toolchain/toolchain.lock`. `RedisManager.exe` records the same and shows it under About.
 
-**Version details.** Right-click an exe, Properties > Details shows its description, the Redis version as file and product version, the product name "Redis &lt;version&gt; for Windows (redis-windows fork build)" and the copyright line. The Redis programs are marked English (United States); `RedisService.exe` and `RedisManager.exe`, like every .NET app, show Language Neutral. `redis-sentinel.exe`, `redis-check-aof.exe` and `redis-check-rdb.exe` are copies of `redis-server.exe` (Redis picks the mode from the file name), so they show its details. The DLLs are MSYS2's and OpenSSL's own files and keep their own details. These builds are not official Redis Ltd releases.
+**Version details.** Right-click an exe, Properties > Details shows its description, version, product name and copyright line. The Redis programs show the Redis version and the product name "Redis &lt;version&gt; for Windows (redis-windows fork build)"; `RedisService.exe` and `RedisManager.exe` show their own version and "Redis for Windows tools (shipped with Redis &lt;version&gt;)". The Redis programs are marked English (United States); `RedisService.exe` and `RedisManager.exe`, like every .NET app, show Language Neutral. `redis-sentinel.exe`, `redis-check-aof.exe` and `redis-check-rdb.exe` are copies of `redis-server.exe` (Redis picks the mode from the file name), so they show its details. The DLLs are MSYS2's and OpenSSL's own files and keep their own details. These builds are not official Redis Ltd releases.
 
 ## Usage
 
@@ -307,7 +309,7 @@ Options:
                            LocalSystem for the old, fully privileged behaviour)
   --password <PASSWORD>    Password for --account, only for a regular user
   -h, --help               Show help
-  -v, --version            Show the Redis version, build commit and toolchain hash
+  -v, --version            Show the version, the Redis version and build details
 ```
 
 ## Service Settings
@@ -478,7 +480,7 @@ Local builds use exactly the toolchain of the release build: every MSYS2 package
 ```powershell
 # From the checkout; everything goes under its parent folder (-Workspace to change it)
 powershell -ExecutionPolicy Bypass -File .\scripts\build-local.ps1 -Version 8.12.2
-# -CompareRelease  compare with the published release, section by section
+# -CompareRelease  compare with the newest published release of this Redis version, section by section
 # -Guide           also make the configuration guide
 # -NoService       skip RedisService.exe and RedisManager.exe (when the .NET SDK from global.json isn't installed)
 # -Test            RedisManager's unit tests, then the release build's tests that install nothing
@@ -493,6 +495,8 @@ For a double-click instead: `scripts\rebuild.bat` builds (options are passed on,
 GitHub Actions only runs when started by hand: pull requests don't build there. Test changes locally with `-Test` (and `-ServiceTests` where installing a service is allowed). The release workflow builds and tests everything again on GitHub before it publishes.
 
 GitHub has one workflow to start, **Manual Build Redis** (Actions > Manual Build Redis > Run workflow). It builds and tests the Redis version typed in and, with *Publish* ticked, releases it; [`build-redis.yml`](.github/workflows/build-redis.yml) is the build recipe it runs. To move to a new Redis version: add a line with its commit to [`toolchain/source.lock`](toolchain/source.lock) (the file says how to look it up), change [`.github/redis_latest_version.txt`](.github/redis_latest_version.txt) and the version box's default in `manual-redis.yml` together, build and test locally, merge, then run Manual Build Redis with *Publish* and *Mark as Latest Release* ticked.
+
+The release build finds the release number itself: the first release of a Redis version is `-r1`, each further one gets the next number ([`scripts/release-tag.ps1`](scripts/release-tag.ps1)). To release only a new `RedisService.exe` and `RedisManager.exe`: raise their version in [`Directory.Build.props`](Directory.Build.props) (one number for both), merge, and run the same workflow with the Redis version unchanged. If their source changed since the last release and the version wasn't raised, the release build stops before building anything.
 
 `RedisManager.Tests` holds the unit tests of `RedisManager.exe`: the `redis.conf` editor (every setting, comments and line endings kept, the quoting rules of Redis), that `RedisService.exe` reads the port and password the editor writes, the checks of Add and Settings, and saving with a fake service that fails at every step, to prove the previous file and the running service always come back. They run on .NET 10 against the Windows-independent source files, so `dotnet test RedisManager.Tests` works on any machine in seconds and touches no service; `-Test` runs them first.
 
@@ -521,7 +525,7 @@ Each release has three independent checks:
 1. **Hashes.** `SHA256SUMS` lists the SHA-256 of both zips and of every exe and dll inside them. Put it next to the zips, extract the zips there, and run `sha256sum -c --ignore-missing SHA256SUMS`, or compare `Get-FileHash <file>` in PowerShell.
 2. **Build provenance.** GitHub attests that each file was built by this repository's release workflow, from a given commit:
    ```bash
-   gh attestation verify Redis-8.12.2-Windows-x64-msys2-with-Service.zip --repo pveiga2/redis-windows
+   gh attestation verify Redis-8.12.2-r2-Windows-x64-msys2-with-Service.zip --repo pveiga2/redis-windows
    ```
    This works for the zips and for every exe and dll extracted from them.
 3. **Maintainer signature.** Once a release has been checked, the maintainer signs `SHA256SUMS` with an SSH key and attaches `SHA256SUMS.sig`. Verify it against the public keys on the maintainer's GitHub profile:
@@ -530,7 +534,7 @@ Each release has three independent checks:
    ssh-keygen -Y verify -f allowed_signers -I pveiga2 -n file -s SHA256SUMS.sig < SHA256SUMS
    ```
 
-Maintainers sign with `scripts/sign-release.ps1 -Tag <version>`. It downloads the release, checks every hash and the build provenance, signs `SHA256SUMS` with the local SSH key (which never leaves the machine), verifies the signature against the GitHub profile keys, and with `-Upload` attaches `SHA256SUMS.sig` to the release.
+Maintainers sign with `scripts/sign-release.ps1 -Tag <release>`, for example `-Tag 8.12.2-r2`. It downloads the release, checks every hash and the build provenance, signs `SHA256SUMS` with the local SSH key (which never leaves the machine), verifies the signature against the GitHub profile keys, and with `-Upload` attaches `SHA256SUMS.sig` to the release.
 
 The [wiki](https://github.com/pveiga2/redis-windows/wiki) has this documentation split into pages, with diagrams. It is edited on the wiki itself, not in this repository.
 

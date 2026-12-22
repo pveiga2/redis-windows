@@ -647,11 +647,13 @@ internal sealed class MainForm : Form
         list.Add(new Detail("Runs as", service.Account));
         list.Add(new Detail("Wrapper", service.Kind switch
         {
-            ServiceKind.RedisService => $"RedisService.exe {service.ExeVersion}".TrimEnd(),
+            ServiceKind.RedisService => $"RedisService.exe {service.ExeVersionText}".TrimEnd(),
             ServiceKind.WinSW => $"WinSW ({Path.GetFileName(service.ExePath)}). Start, stop and remove work here; new services use RedisService.",
             ServiceKind.RedisServer => "redis-server.exe registered directly as a service",
             _ => "Unknown program; listed because its name mentions Redis"
         }));
+        if (service.RedisVersion != null)
+            list.Add(new Detail("Redis version", service.RedisVersion));
         list.Add(new Detail("Port", service.Port?.ToString() ?? "unknown"));
         list.Add(new Detail("Config file", service.ConfigFile == null ? "unknown"
             : service.ConfigFileExists ? service.ConfigFile : service.ConfigFile + "  (missing!)",
@@ -1084,9 +1086,8 @@ internal sealed class MainForm : Form
     private void ShowAbout()
     {
         var text =
-            $"Redis Manager {BuildInfo.FileVersion}\r\n" +
-            $"{BuildInfo.Product}\r\n\r\n" +
-            $"Redis version:   {BuildInfo.RedisVersion}\r\n" +
+            $"Redis Manager {BuildInfo.Version}\r\n\r\n" +
+            $"Shipped with:    Redis {BuildInfo.RedisVersion}\r\n" +
             $"Build commit:    {BuildInfo.Commit}\r\n" +
             $"Toolchain lock:  sha256 {BuildInfo.ToolchainLockSha256}\r\n" +
             $".NET Framework:  {Environment.Version}\r\n" +

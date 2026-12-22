@@ -13,16 +13,17 @@
 		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
 		<OutputType>exe</OutputType>
 		<PublishDir>.\publish</PublishDir>
-		<!-- Windows version details (Properties > Details), the same as the Redis exes:
-		     the build passes the Redis version it packages, -p:RedisVersion=8.12.2. -->
+		<!-- Windows version details (Properties > Details): this program's own version,
+		     WindowsToolsVersion in Directory.Build.props. The Redis version it ships with
+		     (the build passes it, -p:RedisVersion=8.12.2) is only named in the product name. -->
 		<RedisVersion Condition="'$(RedisVersion)' == ''">0.0.0</RedisVersion>
-		<Version>$(RedisVersion)</Version>
-		<AssemblyVersion>$(RedisVersion).0</AssemblyVersion>
-		<FileVersion>$(RedisVersion).0</FileVersion>
-		<InformationalVersion>$(RedisVersion)</InformationalVersion>
+		<Version>$(WindowsToolsVersion)</Version>
+		<AssemblyVersion>$(WindowsToolsVersion).0</AssemblyVersion>
+		<FileVersion>$(WindowsToolsVersion).0</FileVersion>
+		<InformationalVersion>$(WindowsToolsVersion)</InformationalVersion>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<AssemblyTitle>Redis Windows service</AssemblyTitle>
-		<Product>Redis $(RedisVersion) for Windows (redis-windows fork build)</Product>
+		<Product>Redis for Windows tools (shipped with Redis $(RedisVersion))</Product>
 		<Copyright>Copyright (c) redis-windows contributors. Licensed under the Apache License 2.0.</Copyright>
 		<GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
 		<!-- asInvoker, Windows 10+ and long paths; the same manifest as the Redis exes. -->
@@ -45,8 +46,8 @@
 		<None Remove="docs/**;tools/**;toolchain/**;scripts/**;assets/**;RedisManager/**;RedisManager.Tests/**;global.json;packages.lock.json" />
 	</ItemGroup>
 
-	<!-- Recorded in the exe for "RedisService.exe version": the Redis version,
-	     the commit of this repository (from .git, read by the SDK's source control
+	<!-- Recorded in the exe for "RedisService.exe version": the Redis version it
+	     ships with, the commit of this repository (from .git, read by the SDK's source control
 	     support) and the SHA-256 of the pinned toolchain. All the same for a
 	     local and a CI build of the same commit. -->
 	<Target Name="AddBuildMetadata" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="InitializeSourceControlInformation">

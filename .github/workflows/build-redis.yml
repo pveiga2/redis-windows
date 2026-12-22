@@ -35,6 +35,10 @@ jobs:
     outputs:
       release_version: ${{ env.RELEASE_VERSION }}
       redis_dist: ${{ env.REDIS_DIST }}
+      release_tag: ${{ steps.setup.outputs.release_tag }}
+      release_number: ${{ steps.setup.outputs.release_number }}
+      tools_version: ${{ steps.setup.outputs.tools_version }}
+      previous_tag: ${{ steps.setup.outputs.previous_tag }}
       source_commit: ${{ steps.setup.outputs.source_commit }}
 
     steps:
@@ -45,6 +49,7 @@ jobs:
         env:
           RELEASE_VERSION_INPUT: ${{ inputs.release_version }}
           PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Passed through env, not inlined, so the input can't inject script.
           $version = $env:RELEASE_VERSION_INPUT
@@ -55,7 +60,21 @@ jobs:
             throw "Publish is only allowed for runs on main (this run is on $env:GITHUB_REF). Run it on main, or untick Publish for a test build."
           }
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=$version"
-          Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=Redis-$version-Windows-x64"
+
+          # A release is named <Redis version>-r<N>, zips included, so an update
+          # of only our own programs gets a name of its own. A test build has
+          # no release number: its files carry just the Redis version.
+          $name = $version
+          if ($env:PUBLISH_RELEASE -eq 'true') {
+            $release = ./scripts/release-tag.ps1 -Version $version -Repo $env:GITHUB_REPOSITORY
+            $name = $release.Tag
+            Write-Host "Release $name, RedisService.exe and RedisManager.exe $($release.ToolsVersion), previous release $($release.PreviousTag)"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "release_tag=$name"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "release_number=$($release.Number)"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "tools_version=$($release.ToolsVersion)"
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "previous_tag=$($release.PreviousTag)"
+          }
+          Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=Redis-$name-Windows-x64"
 
           # Official source: the github.com/redis/redis commit pinned in
           # toolchain/source.lock, fetched with the pinned MinGit after checking
@@ -77,7 +96,8 @@ jobs:
       - name: Publish RedisService.exe and RedisManager.exe
         run: |
           dotnet --version
-          # RedisVersion: the version shown in Properties > Details.
+          # RedisVersion: the Redis they ship with. Their own version is in
+          # Directory.Build.props.
           dotnet publish RedisService.csproj -c Release -r win-x64 --sc -o publish -p:RedisVersion=$env:RELEASE_VERSION
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet publish RedisManager/RedisManager.csproj -c Release -o publish -p:RedisVersion=$env:RELEASE_VERSION
@@ -120,7 +140,7 @@ jobs:
         run: |
           ./scripts/build-msys2.ps1 -Root "$env:RUNNER_TEMP\msys64" -Cache "$env:RUNNER_TEMP\toolchain-cache" `
             -Version $env:RELEASE_VERSION -Tarball "redis-$env:RELEASE_VERSION.tar.gz" -SourceCommit $env:REDIS_SOURCE_COMMIT `
-            -WorkDir . -PublishDir publish
+            -WorkDir . -PublishDir publish -Dist $env:REDIS_DIST
 
       - name: Set up the pinned Python
         run: |
@@ -354,6 +374,7 @@ jobs:
         run: |
           Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_VERSION=${{ needs.prepare.outputs.release_version }}"
           Add-Content -Path $env:GITHUB_ENV -Value "REDIS_DIST=${{ needs.prepare.outputs.redis_dist }}"
+          Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_TAG=${{ needs.prepare.outputs.release_tag }}"
 
       - name: Download all artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -407,9 +428,17 @@ jobs:
         run: |
           $sourceCommit = '${{ needs.prepare.outputs.source_commit }}'
           if ($sourceCommit -notmatch '^[0-9a-f]{40}$') { throw "No source commit from the prepare job ('$sourceCommit')" }
+          $toolsVersion = '${{ needs.prepare.outputs.tools_version }}'
+          $previousTag = '${{ needs.prepare.outputs.previous_tag }}'
           @(
             "Redis ${{ env.RELEASE_VERSION }} for Windows x64, built with MSYS2 from the official Redis source on GitHub."
             ''
+            "**Two versions:** the Redis programs are version **${{ env.RELEASE_VERSION }}**, the official Redis version; ``RedisService.exe`` and ``RedisManager.exe`` are this project's own programs and have their own version, **$toolsVersion**. The ``r${{ needs.prepare.outputs.release_number }}`` in the release name counts our releases of Redis ${{ env.RELEASE_VERSION }}: a higher number is newer. (Up to release 8.12.2 our programs carried the Redis version; $toolsVersion is newer than those.)"
+            ''
+            if ($previousTag) {
+              "Changes in this project since the previous release, ${previousTag}: [list of commits](https://github.com/${{ github.repository }}/compare/$previousTag...${{ env.RELEASE_TAG }})."
+              ''
+            }
             'Built on the work of the [redis-windows](https://github.com/redis-windows/redis-windows) team: this project started as a fork of theirs and would not have been possible without their inspiration and groundwork. Thank you!'
             ''
             '> [!WARNING]'
@@ -433,7 +462,7 @@ jobs:
             ''
             '## Licenses and source code'
             ''
-            "The Redis programs are modified versions of Redis, redistributed under the AGPLv3 (Redis itself offers RSALv2, SSPLv1 or AGPLv3). ``RedisService.exe`` and ``RedisManager.exe`` are under the Apache License 2.0. The DLLs and other third-party parts have their own licenses. ``THIRD-PARTY-NOTICES.md`` in the zips lists each one and the changes made to Redis; the ``licenses`` folder has the full texts, and ``licenses/SOURCES.txt`` links the source code of each. The build scripts are in this repository at tag ``${{ env.RELEASE_VERSION }}``. Redis is a registered trademark of Redis Ltd. Any rights therein are reserved to Redis Ltd."
+            "The Redis programs are modified versions of Redis, redistributed under the AGPLv3 (Redis itself offers RSALv2, SSPLv1 or AGPLv3). ``RedisService.exe`` and ``RedisManager.exe`` are under the Apache License 2.0. The DLLs and other third-party parts have their own licenses. ``THIRD-PARTY-NOTICES.md`` in the zips lists each one and the changes made to Redis; the ``licenses`` folder has the full texts, and ``licenses/SOURCES.txt`` links the source code of each. The build scripts are in this repository at tag ``${{ env.RELEASE_TAG }}``. Redis is a registered trademark of Redis Ltd. Any rights therein are reserved to Redis Ltd."
           ) | Out-File -FilePath release_body.txt
           if ('${{ needs.config-guide.result }}' -eq 'success') {
             "`nConfiguration guide: every redis.conf option checked against this build on Windows, in ``${{ env.REDIS_DIST }}-config-guide.zip``." | Out-File -Append -FilePath release_body.txt
@@ -466,8 +495,8 @@ jobs:
           overwrite_files: false
           fail_on_unmatched_files: true
           token: ${{ secrets.GITHUB_TOKEN }}
-          name: Redis ${{ env.RELEASE_VERSION }} for Windows
-          tag_name: ${{ env.RELEASE_VERSION }}
+          name: Redis ${{ env.RELEASE_VERSION }} for Windows, r${{ needs.prepare.outputs.release_number }}
+          tag_name: ${{ env.RELEASE_TAG }}
           target_commitish: ${{ steps.guide.outputs.sha }}
           body_path: release_body.txt
           make_latest: "${{ inputs.make_latest }}"
@@ -483,4 +512,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           Compress-Archive -Path redis-config-guide/config -DestinationPath "${{ env.REDIS_DIST }}-config-guide.zip"
-          gh release upload "${{ env.RELEASE_VERSION }}" "${{ env.REDIS_DIST }}-config-guide.zip" --repo "${{ github.repository }}" --clobber
+          gh release upload "${{ env.RELEASE_TAG }}" "${{ env.REDIS_DIST }}-config-guide.zip" --repo "${{ github.repository }}" --clobber

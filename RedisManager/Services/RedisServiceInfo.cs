@@ -42,6 +42,18 @@ internal sealed class RedisServiceInfo
     /// <summary>The service's program (RedisService.exe, the WinSW exe, ...).</summary>
     public string? ExePath { get; set; }
     public string? ExeVersion { get; set; }
+    /// <summary>The product name in that program's version details.</summary>
+    public string? ExeProduct { get; set; }
+    /// <summary>
+    /// The version of RedisService.exe to show. Up to release 8.12.2 it carried the
+    /// Redis version, which looks newer than 1.0.0 but is older, so that is said.
+    /// </summary>
+    public string ExeVersionText =>
+        ExeVersion is { Length: > 0 } version && ExeProduct?.StartsWith($"Redis {version} ", StringComparison.Ordinal) == true
+            ? $"(older than version 1.0.0, from release {version})"
+            : ExeVersion ?? "";
+    /// <summary>The version of the redis-server.exe this service runs, from its version details; null if it has none.</summary>
+    public string? RedisVersion { get; set; }
     public ServiceKind Kind { get; set; }
 
     /// <summary>The folder with redis-server.exe and redis-cli.exe.</summary>

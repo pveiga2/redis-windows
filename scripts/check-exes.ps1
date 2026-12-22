@@ -8,8 +8,9 @@
   - Version details (Properties > Details): every Redis exe carries the
     version resource scripts/build-msys2.sh links in (the Redis version as
     file and product version, product name, Redis's copyright line, English
-    (United States)); RedisService.exe and RedisManager.exe the same versions
-    and product name (RedisService.csproj, RedisManager\RedisManager.csproj).
+    (United States)); RedisService.exe and RedisManager.exe their own version
+    (WindowsToolsVersion in Directory.Build.props) and a product name that says
+    which Redis they ship with.
   - Exploit protection flags in the PE header: the Redis exes are marked
     DEP-compatible and are NOT ASLR (MSYS2's fork() emulation, used by BGSAVE,
     needs the exe at the same address in parent and child); RedisService.exe
@@ -19,8 +20,8 @@
   - Every exe embeds app.manifest (asInvoker, Windows 10+, longPathAware)
     and the icon assets/redis-windows.ico; RedisManager.exe its own
     RedisManager\app.manifest, the same but requireAdministrator.
-  - "RedisService.exe --version" prints the Redis version, a 40-character
-    commit and the SHA-256 of toolchain/toolchain.lock; RedisManager.exe
+  - "RedisService.exe --version" prints its own version, the Redis version, a
+    40-character commit and the SHA-256 of toolchain/toolchain.lock; RedisManager.exe
     (a window program, so read from its metadata) records the same.
   The DLLs are MSYS2's and OpenSSL's own files and are left as they are.
   Prints a table and fails on any mismatch.
@@ -174,6 +175,10 @@ function Get-Translation([string]$path) {
 }
 
 $product = "Redis $Version for Windows (redis-windows fork build)"
+# RedisService.exe and RedisManager.exe have their own version, not Redis's.
+$toolsVersion = "$(([xml](Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\Directory.Build.props'))).Project.PropertyGroup.WindowsToolsVersion)".Trim()
+if ($toolsVersion -notmatch '^\d+\.\d+\.\d+$') { throw "WindowsToolsVersion in Directory.Build.props is '$toolsVersion', not a version like 1.0.0" }
+$toolsProduct = "Redis for Windows tools (shipped with Redis $Version)"
 $redisExes = [ordered]@{
     'redis-server.exe'    = @{ Description = 'Redis server'; Original = 'redis-server.exe' }
     'redis-sentinel.exe'  = @{ Description = 'Redis server'; Original = 'redis-server.exe' }
@@ -228,14 +233,14 @@ foreach ($exe in $exes) {
         if (($flags -band 0x60) -ne 0) { $failures += "$($exe.Name): ASLR is on ($(Format-Flags $flags)), which breaks MSYS2's fork() (BGSAVE)" }
     } elseif ($exe.Name -eq 'RedisService.exe') {
         $expect = [ordered]@{
-            FileDescription = 'Redis Windows service'; FileVersion = "$Version.0"; ProductVersion = $Version
-            ProductName = $product; FileVersionNumber = "$Version.0"
+            FileDescription = 'Redis Windows service'; FileVersion = "$toolsVersion.0"; ProductVersion = $toolsVersion
+            ProductName = $toolsProduct; FileVersionNumber = "$toolsVersion.0"
         }
         foreach ($bit in 0x20, 0x40, 0x100, 0x4000) {
             if (($flags -band $bit) -eq 0) { $failures += "$($exe.Name): $($flagNames[$bit]) is off" }
         }
 
-        # Version output: Redis version, commit, toolchain lock hash.
+        # Version output: own version, Redis version, commit, toolchain lock hash.
         $lock = Join-Path $PSScriptRoot '..\toolchain\toolchain.lock'
         $lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash.ToLower()
         # Continue: Windows PowerShell 5.1 would stop on any line it writes to stderr.
@@ -243,15 +248,16 @@ foreach ($exe in $exes) {
         $versionText = (& $exe.FullName --version 2>&1 | ForEach-Object { "$_" } | Out-String)
         $ErrorActionPreference = 'Stop'
         Write-Host $versionText
-        if ($versionText -notmatch "(?m)^Redis version:\s+$([regex]::Escape($Version))\s*$") { $failures += "RedisService.exe --version: no 'Redis version: $Version'" }
+        if ($versionText -notmatch "(?m)^RedisService $([regex]::Escape($toolsVersion))\s*$") { $failures += "RedisService.exe --version: no 'RedisService $toolsVersion'" }
+        if ($versionText -notmatch "(?m)^Shipped with:\s+Redis $([regex]::Escape($Version))\s*$") { $failures += "RedisService.exe --version: no 'Shipped with: Redis $Version'" }
         if ($versionText -notmatch "(?m)^redis-server:\s+Redis server v=$([regex]::Escape($Version)) ") { $failures += "RedisService.exe --version: redis-server.exe does not report $Version" }
         if ($versionText -notmatch '(?m)^Build commit:\s+([0-9a-f]{40})\s*$') { $failures += 'RedisService.exe --version: no 40-character build commit' }
         elseif ($env:GITHUB_SHA -and $Matches[1] -ne $env:GITHUB_SHA) { $failures += "RedisService.exe --version: build commit $($Matches[1]), expected GITHUB_SHA $env:GITHUB_SHA" }
         if ($versionText -notmatch "(?m)^Toolchain lock:\s+sha256 $lockHash\s*$") { $failures += "RedisService.exe --version: toolchain lock hash is not $lockHash" }
     } elseif ($exe.Name -eq 'RedisManager.exe') {
         $expect = [ordered]@{
-            FileDescription = 'Redis service manager'; OriginalFilename = 'RedisManager.exe'; FileVersion = "$Version.0"
-            ProductVersion = $Version; ProductName = $product; FileVersionNumber = "$Version.0"
+            FileDescription = 'Redis service manager'; OriginalFilename = 'RedisManager.exe'; FileVersion = "$toolsVersion.0"
+            ProductVersion = $toolsVersion; ProductName = $toolsProduct; FileVersionNumber = "$toolsVersion.0"
         }
         # .NET Framework code is IL only: Control Flow Guard does not apply.
         foreach ($bit in 0x20, 0x40, 0x100) {
