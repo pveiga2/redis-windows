@@ -336,7 +336,7 @@ internal sealed class ConfigEditorForm : Form
         var flow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         input.Margin = new Padding(0, 0, Theme.S(6), 0);
         flow.Controls.Add(input);
-        flow.Controls.Add(new Label { Text = unit, AutoSize = true, Margin = new Padding(0, Theme.S(4), 0, 0) });
+        flow.Controls.Add(new Label { Text = unit, AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding.Empty }); // in the middle beside the input
         return flow;
     }
 

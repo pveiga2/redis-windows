@@ -9,7 +9,8 @@ namespace RedisManager.UiTests;
 /// <summary>Does everything in a window fit: on the screen, inside the window, and side by side.</summary>
 internal static class Layout
 {
-    public static List<string> Problems(Dialog window)
+    /// <param name="alwaysInView">Buttons that must show without scrolling.</param>
+    public static List<string> Problems(Dialog window, params string[] alwaysInView)
     {
         var problems = new List<string>();
         var area = Screen.FromHandle(window.Handle).WorkingArea;
@@ -20,6 +21,8 @@ internal static class Layout
             problems.Add($"the window ({outer.Width} x {outer.Height} pixels) doesn't fit on the screen ({area.Width} x {area.Height} without the taskbar)");
 
         var controls = Win32.Children(window.Handle);
+        foreach (var name in alwaysInView.Where(n => !controls.Any(c => Win32.ControlText(c) == n)))
+            problems.Add($"\"{name}\" is missing");
         foreach (var control in controls)
         {
             var kind = Win32.ClassOf(control).ToUpperInvariant();
@@ -32,19 +35,40 @@ internal static class Layout
             if (rect.Width == 0 || rect.Height == 0 || isText && Win32.ControlText(control).Length == 0)
                 continue;
 
-            // What of it can be seen, and whether scrolling shows the rest.
-            var seen = Rectangle.Intersect(rect, area);
-            var scrolls = false;
-            for (var parent = Win32.ParentOf(control); ; parent = Win32.ParentOf(parent))
+            // From the inside out: each parent must show all of it, or be able to scroll to it.
+            var mayScroll = !alwaysInView.Contains(Win32.ControlText(control));
+            var place = rect;
+            var hidden = false;
+            for (var parent = Win32.ParentOf(control); parent != IntPtr.Zero && !hidden; parent = Win32.ParentOf(parent))
             {
-                seen = Rectangle.Intersect(seen, Win32.ClientRect(parent));
-                scrolls |= Win32.HasStyle(parent, Win32.WS_VSCROLL);
-                if (parent == window.Handle || parent == IntPtr.Zero)
+                var view = Win32.ClientRect(parent);
+                if (mayScroll && Win32.HasStyle(parent, Win32.WS_VSCROLL) && Win32.ScrollRange(parent, out var above, out var below))
+                {
+                    hidden = !Inside(place, new Rectangle(view.Left, view.Top - above, view.Width, above + view.Height + below));
+                    // Scrolled to, it is somewhere in this view; that is what the next parent has to show.
+                    place = new Rectangle(place.Left, view.Top, place.Width, view.Height);
+                }
+                else
+                {
+                    hidden = !Inside(place, view);
+                }
+                if (parent == window.Handle)
                     break;
             }
-            var hidden = rect.Width - seen.Width > 2 || rect.Height - seen.Height > 2;
-            if (hidden && !(scrolls && rect.Width - seen.Width <= 2))
+            if (hidden || !Inside(place, area))
                 problems.Add($"{Describe(control)} is cut off");
+        }
+
+        // A page that scrolls must end where its controls end, not go on into empty space.
+        foreach (var group in controls.Where(c => Win32.ClassOf(c).StartsWith("WindowsForms", StringComparison.Ordinal))
+            .GroupBy(Win32.ParentOf).Where(g => Win32.HasStyle(g.Key, Win32.WS_VSCROLL)))
+        {
+            if (!Win32.ScrollRange(group.Key, out _, out var below))
+                continue;
+            var view = Win32.ClientRect(group.Key);
+            var empty = below - Math.Max(0, group.Max(c => Win32.WindowRect(c).Bottom) - view.Bottom);
+            if (empty > view.Height / 4)
+                problems.Add($"the page with {Describe(group.First())} scrolls {empty} pixels past its end, into empty space");
         }
 
         // Side by side: controls with the same parent must not cover each other.
@@ -64,6 +88,13 @@ internal static class Layout
         return problems;
     }
 
+    /// <summary>Two pixels of the frame may be missing; nobody sees that.</summary>
+    private static bool Inside(Rectangle part, Rectangle whole)
+    {
+        var seen = Rectangle.Intersect(part, whole);
+        return part.Width - seen.Width <= 2 && part.Height - seen.Height <= 2;
+    }
+
     private static string Describe(IntPtr control)
     {
         var text = Win32.ControlText(control).Replace("\r\n", " ");
@@ -71,9 +102,9 @@ internal static class Layout
         return $"\"{(text.Length > 60 ? text.Substring(0, 60) + "..." : text)}\" ({(parts.Length > 1 ? parts[1].ToLowerInvariant() : parts[0])})";
     }
 
-    public static void Check(Dialog window)
+    public static void Check(Dialog window, params string[] alwaysInView)
     {
-        var problems = Problems(window);
+        var problems = Problems(window, alwaysInView);
         Expect.That(problems.Count == 0, $"In \"{window.Title}\" not everything fits: {string.Join("; ", problems)}.");
     }
 }

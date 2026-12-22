@@ -61,7 +61,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
     {
         Keyboard.Press(Keys.N, Keys.ControlKey);
         var add = app.Dialog("Add a Redis service");
-        Layout.Check(add);
+        Layout.Check(add, "Install", "Cancel");
         report.Picture("window-add");
         var install = add.Button("Install");
         Expect.That(install.Enabled, "With the suggested values, Install should be possible. The window says: " + add.Text());
@@ -521,6 +521,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         var port = app.Row(A).Port;
         var before = File.ReadAllBytes(Machine.ConfigFile(A));
         var command = Machine.CommandLine(A);
+        var description = Machine.Description(A);
         var settings = OpenSettings(A);
         settings.Field("Port").Enter(PortTaken.ToString());
         settings.Tab("General");
@@ -536,6 +537,8 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
             Layout.Check(result);
             report.Picture("window-save-undone");
             Expect.Contains("they were undone", result.Text(), "The result");
+            Expect.Contains($"Port {PortTaken} is already used by another program", result.Text(), "The result");
+            Expect.Soon(() => app.Row(A).Status == "Running", () => $"the list behind the result shows that {A} runs again ({app.FindRow(A)})", 10);
             result.Button("Close").Click();
             result.ExpectClosed();
         }
@@ -548,6 +551,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         Expect.Same(command, Machine.CommandLine(A), "The service's command line");
         Expect.That(before.SequenceEqual(File.ReadAllBytes(Machine.ConfigFile(A))), "redis.conf is not the same as before.");
         Expect.Same("still here", Redis.Of(A).Send("GET", "uitest:undo"), "The key after the undo");
+        Expect.Same(description, Machine.Description(A), "The service's description");
     }
 
     [Test("Undo: a backup brings the earlier settings back")]
@@ -626,6 +630,10 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
             Expect.Soon(() => app.Row(A).Redis.Contains("access problem"), "the list shows the access problem", 40);
             // Said at the end, so that a layout problem doesn't keep the fix from being tested.
             var problems = Layout.Problems(Main);
+            var show = Main.Button("Show and fix...");
+            var bar = WindowRect(ParentOf(show.Handle)).Height;
+            if (bar > 2.5 * show.Bounds.Height)
+                problems.Add($"the bar with the warning is {bar} pixels high, its button only {show.Bounds.Height}");
             report.Picture("window-access-problem");
             Main.Button("Show and fix...").Click();
             var access = app.Dialog("Access: " + A);
@@ -693,6 +701,7 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         app.Select(A);
         Main.Tab("Recent events");
         Expect.Soon(() => Main.All().Count(e => e.Kind is Kind.ListItem or Kind.DataItem && e.Name.StartsWith("20", StringComparison.Ordinal)) > 0, "events are listed", 20);
+        Expect.That(!Main.All().Any(e => e.Name.StartsWith("Category:", StringComparison.Ordinal)), "The events show technical lines instead of what happened.");
         Layout.Check(Main);
         report.Picture("window-events");
         Main.Tab("Details");
@@ -733,15 +742,15 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
                 app.Stop();
                 app.Start();
                 var where = $"{screen[0]}x{screen[1]}";
-                void Look(Dialog window)
+                void Look(Dialog window, params string[] alwaysInView)
                 {
-                    problems.AddRange(Layout.Problems(window).Select(p => $"{where}, \"{window.Title}\": {p}"));
+                    problems.AddRange(Layout.Problems(window, alwaysInView).Select(p => $"{where}, \"{window.Title}\": {p}"));
                     report.Picture($"screen-{where}-{window.Title.Split(':')[0].Replace(" ", "-").ToLowerInvariant()}");
                 }
                 app.WaitFor(A, "Running", "Responding");
                 Look(Main);
                 Keyboard.Press(Keys.N, Keys.ControlKey);
-                Look(app.Dialog("Add a Redis service"));
+                Look(app.Dialog("Add a Redis service"), "Install", "Cancel");
                 Keyboard.Press(Keys.Escape);
                 app.Reset();
                 app.Select(A);
@@ -864,21 +873,39 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         Expect.That(after - before < 600, $"30 windows left {after - before} graphics objects behind.");
     }
 
-    [Test("Closing while it works asks first; No keeps it open")]
+    [Test("Closing while it works asks first; No keeps it open, Yes closes it once Redis runs again")]
     public void CloseWhileBusy()
     {
         machine.Ensure(A, PortA);
         app.WaitFor(A, "Running", "Responding");
-        app.Use(A, "Restart");
-        app.Dialog("Restart Redis service").Answer(OK);
-        // Not before the work has begun: a close sent in the same instant as the answer comes too early.
-        Expect.Soon(() => app.Row(A).Status == "Restarting...", () => $"the list shows that {A} restarts ({app.FindRow(A)})", 5);
-        PostClose(Main.Handle);
-        var question = app.Dialog("Redis Manager", 3);
-        Expect.Contains("Still working on", question.Text(), "The question");
-        question.Answer(No);
+        var run = Redis.Of(A).RunId;
+
+        Dialog CloseDuringRestart()
+        {
+            app.Use(A, "Restart");
+            app.Dialog("Restart Redis service").Answer(OK);
+            // Not before the work has begun: a close sent in the same instant as the answer comes too early.
+            Expect.Soon(() => app.Row(A).Status == "Restarting...", () => $"the list shows that {A} restarts ({app.FindRow(A)})", 5);
+            PostClose(Main.Handle);
+            var question = app.Dialog("Redis Manager", 3);
+            Expect.Contains("Still working on", question.Text(), "The question");
+            Expect.Contains("has to finish this first", question.Text(), "The question");
+            return question;
+        }
+
+        CloseDuringRestart().Answer(No);
         app.WaitFor(A, "Running", "Responding");
+        app.ExpectNoDialog(2);
         Expect.That(app.Running, "Redis Manager closed although the answer was No.");
+        var second = Redis.Of(A).RunId;
+        Expect.That(second != run, "Redis was not restarted.");
+
+        CloseDuringRestart().Answer(Yes);
+        Expect.Soon(() => !app.Running, "Redis Manager closes by itself after the answer Yes", 60);
+        Expect.Same(ServiceControllerStatus.Running, Machine.Status(A), "The service after Redis Manager closed itself");
+        Expect.Same("PONG", Redis.Of(A).Send("PING"), "Redis's answer after Redis Manager closed itself");
+        Expect.That(Redis.Of(A).RunId != second, "Redis was not restarted.");
+        app.Start();
     }
 
     [Test("Remove: Enter alone removes nothing; Yes removes the service and keeps the files")]

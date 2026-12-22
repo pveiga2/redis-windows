@@ -270,15 +270,29 @@ internal sealed class MainForm : Form
         _list.SmallImageList = _dots;
         _list.Dock = DockStyle.Fill;
         _list.ContextMenuStrip = _contextMenu;
-        _list.Columns.Add("Service", Theme.S(160));
-        _list.Columns.Add("Status", Theme.S(115));
-        _list.Columns.Add("Redis", Theme.S(170));
-        _list.Columns.Add("Port", Theme.S(55));
-        _list.Columns.Add("Start type", Theme.S(140));
-        _list.Columns.Add("Runs as", Theme.S(215));
-        _list.Columns.Add("Wrapper", Theme.S(95));
-        _list.Columns.Add("Display name", Theme.S(220));
-        _list.SelectedIndexChanged += (_, _) => { UpdateActions(); ShowDetails(); };
+        _list.Columns.Add("Service", Theme.S(150));
+        _list.Columns.Add("Status", Theme.S(105));
+        _list.Columns.Add("Redis", Theme.S(165));
+        _list.Columns.Add("Port", Theme.S(50));
+        _list.Columns.Add("Start type", Theme.S(130));
+        _list.Columns.Add("Runs as", Theme.S(195));
+        _list.Columns.Add("Wrapper", Theme.S(90));
+        _list.Columns.Add("Display name", Theme.S(160));
+        // The last column takes the space that is left.
+        _list.Resize += (_, _) =>
+        {
+            var others = _list.Columns.Cast<ColumnHeader>().Take(_list.Columns.Count - 1).Sum(c => c.Width);
+            _list.Columns[_list.Columns.Count - 1].Width =
+                Math.Max(Theme.S(160), _list.Width - others - SystemInformation.VerticalScrollBarWidth - Theme.S(4));
+        };
+        _list.SelectedIndexChanged += (_, _) =>
+        {
+            // An error about the service selected before goes with the next refresh.
+            if (!_showingServices)
+                _statusErrorUntil = DateTime.MinValue;
+            UpdateActions();
+            ShowDetails();
+        };
         _list.DoubleClick += (_, _) => { if (Selected != null) _tabs.SelectedIndex = 0; };
         _list.ColumnClick += (_, e) => SortBy(e.Column);
 
@@ -331,11 +345,13 @@ internal sealed class MainForm : Form
         _eventsNote.TextAlign = ContentAlignment.MiddleLeft;
         _eventsNote.ForeColor = Theme.MutedText;
         _eventsNote.Padding = new Padding(Theme.S(6), 0, 0, 0);
-        _eventsNote.Text = "Source \"Redis\": written by RedisService.exe, shared by all Redis services on this PC. Service Control Manager: Windows' own events for this service.";
+        _eventsNote.Text = "\"Redis\": from all Redis services on this PC. \"Service Control Manager\": Windows' own events for this service.";
         var eventsPage = new TabPage("Recent events") { BackColor = Color.White };
         eventsPage.Controls.Add(_events);
         eventsPage.Controls.Add(_eventText);
         eventsPage.Controls.Add(_eventsNote);
+        // In a small window, the list needs the space more than the text below it.
+        eventsPage.Resize += (_, _) => _eventText.Height = Math.Min(Theme.S(70), Math.Max(Theme.S(20), eventsPage.ClientSize.Height / 3));
 
         _tabs.Dock = DockStyle.Fill;
         _tabs.TabPages.Add(detailsPage);
@@ -438,9 +454,13 @@ internal sealed class MainForm : Form
         }
     }
 
+    /// <summary>The list is being updated: a change of the selection isn't the user's.</summary>
+    private bool _showingServices;
+
     private void ShowServices()
     {
         var selectedName = Selected?.Name;
+        _showingServices = true;
         _list.BeginUpdate();
         try
         {
@@ -494,6 +514,7 @@ internal sealed class MainForm : Form
         finally
         {
             _list.EndUpdate();
+            _showingServices = false;
         }
         _empty.Visible = _services.Count == 0;
         _empty.BringToFront();
@@ -817,29 +838,37 @@ internal sealed class MainForm : Form
         ShowServices();
         _progress.Visible = true;
         var progress = new Progress<string>(message => SetStatus(message));
+        Action? showResult = null;
         try
         {
             var result = await Task.Run(() => operation(service, progress));
             SetStatus(result.Message + (result.Warning != null ? " " + result.Warning : ""), error: result.Warning != null);
-            if ((showSuccessDialog || result.Warning != null) && CanShowDialogs)
-                ResultDialog.Show(this, $"{title}: {service.Name}", result);
+            if (showSuccessDialog || result.Warning != null)
+                showResult = () => ResultDialog.Show(this, $"{title}: {service.Name}", result);
         }
         catch (Exception ex)
         {
             SetStatus(ex is OperationFailedException ? ex.Message : $"{title} failed: {ServiceOperations.Describe(ex)}", error: true);
-            if (CanShowDialogs)
-                ResultDialog.ShowFailure(this, $"{title}: {service.Name}", ex);
+            showResult = () => ResultDialog.ShowFailure(this, $"{title}: {service.Name}", ex);
         }
-        finally
-        {
-            _busy.Remove(service.Name);
-            _access.TryRemove(service.Name, out _);
-            _progress.Visible = _busy.Count > 0;
-            RefreshServices();
-            if (_tabs.SelectedIndex == 1)
-                LoadEventsIfShown(force: true);
-            CloseIfDone();
-        }
+        Finished(service.Name, showResult);
+    }
+
+    /// <summary>
+    /// After an operation: the list shows the service as it is now, also
+    /// behind the window with the result.
+    /// </summary>
+    private void Finished(string serviceName, Action? showResult)
+    {
+        _busy.Remove(serviceName);
+        _access.TryRemove(serviceName, out _);
+        _progress.Visible = _busy.Count > 0;
+        RefreshServices();
+        if (_tabs.SelectedIndex == 1)
+            LoadEventsIfShown(force: true);
+        if (CanShowDialogs)
+            showResult?.Invoke();
+        CloseIfDone();
     }
 
     // The service is taken before the question is asked: the list refreshes
@@ -924,31 +953,22 @@ internal sealed class MainForm : Form
             request = dialog.Request;
         }
 
-        var placeholder = new RedisServiceInfo { Name = request.ServiceName };
         _busy[request.ServiceName] = "Installing...";
         _progress.Visible = true;
         var progress = new Progress<string>(message => SetStatus(message));
+        Action showResult;
         try
         {
             var result = await Task.Run(() => ServiceSetup.Install(request, progress));
             SetStatus(result.Message, error: result.Warning != null);
-            if (CanShowDialogs)
-                ResultDialog.Show(this, $"Add: {request.ServiceName}", result);
+            showResult = () => ResultDialog.Show(this, $"Add: {request.ServiceName}", result);
         }
         catch (Exception ex)
         {
             SetStatus(ex is OperationFailedException ? ex.Message : "Install failed: " + ServiceOperations.Describe(ex), error: true);
-            if (CanShowDialogs)
-                ResultDialog.ShowFailure(this, $"Add: {request.ServiceName}", ex);
+            showResult = () => ResultDialog.ShowFailure(this, $"Add: {request.ServiceName}", ex);
         }
-        finally
-        {
-            _busy.Remove(placeholder.Name);
-            _access.TryRemove(placeholder.Name, out _);
-            _progress.Visible = _busy.Count > 0;
-            RefreshServices();
-            CloseIfDone();
-        }
+        Finished(request.ServiceName, showResult);
     }
 
     /// <summary>

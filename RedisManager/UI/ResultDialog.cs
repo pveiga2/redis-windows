@@ -52,8 +52,7 @@ internal sealed class ResultDialog : Form
             {
                 Multiline = true,
                 ReadOnly = true,
-                ScrollBars = ScrollBars.Both,
-                WordWrap = false,
+                ScrollBars = ScrollBars.Vertical,
                 Font = Theme.MonoFont,
                 BackColor = Theme.WindowBack,
                 Dock = DockStyle.Fill,
@@ -81,6 +80,7 @@ internal sealed class ResultDialog : Form
         layout.Resize += (_, _) => { foreach (var banner in layout.Controls.OfType<Banner>()) banner.Rewrap(); };
         AcceptButton = close;
         CancelButton = close;
+        ActiveControl = close; // not the text, which would open with everything selected
     }
 
     internal static void CopyToClipboard(string text)

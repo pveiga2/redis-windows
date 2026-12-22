@@ -39,6 +39,11 @@ internal static class Win32
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr process, int flags);
 
+    [DllImport("user32.dll")] private static extern bool GetScrollInfo(IntPtr window, int bar, ref SCROLLINFO info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SCROLLINFO { public int Size, Mask, Min, Max, Page, Position, TrackPosition; }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -111,6 +116,16 @@ internal static class Win32
 
     public static bool HasStyle(IntPtr window, int style) => (GetWindowLong(window, -16) & style) == style;
     public const int WS_VSCROLL = 0x00200000, WS_CAPTION = 0x00C00000;
+
+    /// <summary>How many pixels a window's vertical scroll bar can still scroll up and down.</summary>
+    public static bool ScrollRange(IntPtr window, out int above, out int below)
+    {
+        var info = new SCROLLINFO { Size = Marshal.SizeOf(typeof(SCROLLINFO)), Mask = 1 | 2 | 4 }; // range, page, position
+        var known = GetScrollInfo(window, 1, ref info);
+        above = info.Position - info.Min;
+        below = Math.Max(0, info.Max - info.Page + 1 - info.Position);
+        return known;
+    }
 
     /// <summary>Asks a window to close, like its X button.</summary>
     // WM_SYSCOMMAND with SC_CLOSE, as the X sends it; a bare WM_CLOSE counts as "closed by Task Manager", which asks nothing.

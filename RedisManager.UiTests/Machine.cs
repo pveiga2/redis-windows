@@ -46,6 +46,12 @@ internal sealed class Machine(string package)
         return key?.GetValue("ImagePath") as string ?? "";
     }
 
+    public static string Description(string service)
+    {
+        using var key = Key(service);
+        return key?.GetValue("Description") as string ?? "";
+    }
+
     public static string Account(string service)
     {
         using var key = Key(service);
@@ -142,7 +148,7 @@ internal sealed class Machine(string package)
             Directory.CreateDirectory(Folder(service));
             if (!File.Exists(ConfigFile(service)))
                 File.Copy(Path.Combine(Package, "redis.conf"), ConfigFile(service));
-            Run(RedisServiceExe, $"install --service-name {service} --display-name \"Redis Server ({service})\" -c \"{ConfigFile(service)}\" --port {port} " +
+            Run(RedisServiceExe, $"install --service-name {service} --display-name \"Redis Server ({service})\" --description \"Redis in-memory data store, port {port}\" -c \"{ConfigFile(service)}\" --port {port} " +
                                  $"--dir \"{DataFolder(service)}\" --log-dir \"{Path.Combine(Folder(service), "logs")}\" --start-mode auto");
         }
         if (StartType(service) == 4)

@@ -82,7 +82,7 @@ internal static class EventReader
         {
             var text = record.FormatDescription();
             if (!string.IsNullOrWhiteSpace(text))
-                return text.Trim();
+                return EventText.Clean(text);
         }
         catch (Exception)
         {
