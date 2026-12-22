@@ -620,7 +620,7 @@ internal sealed class MainForm : Form
                 // Takes the space left below the last line. Not a percentage row:
                 // with one, the panel never shows its scroll bar.
                 _details.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                _details.Controls.Add(new Label { AutoSize = false, Height = 1 }, 0, _details.RowStyles.Count - 1);
+                _details.Controls.Add(new Label { AutoSize = false, Height = Theme.S(12) }, 0, _details.RowStyles.Count - 1);
                 _details.RowCount = _details.RowStyles.Count;
             }
             finally

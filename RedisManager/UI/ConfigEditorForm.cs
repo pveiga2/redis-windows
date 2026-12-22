@@ -222,8 +222,10 @@ internal sealed class ConfigEditorForm : Form
 
         public void End()
         {
-            _grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            _grid.Controls.Add(new Panel { Height = 1, Margin = Padding.Empty }, 0, _row);
+            // Takes the space left below the last field. Not a percentage row: with
+            // one, the page scrolls on into empty space.
+            _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _grid.Controls.Add(new Panel { Height = Theme.S(12), Margin = Padding.Empty }, 0, _row);
             _row++;
             _grid.RowCount = _row;
         }

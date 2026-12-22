@@ -26,6 +26,8 @@ internal sealed class FakeServiceControl : IServiceControl
     public Action? OnSave { get; set; }
     private bool _started;
     public string? CommandLine { get; private set; }
+    /// <summary>Every description that was set, in order.</summary>
+    public List<string> Descriptions { get; } = [];
 
     public ServiceControllerStatus? Status(string name) => State;
 
@@ -53,6 +55,8 @@ internal sealed class FakeServiceControl : IServiceControl
         if (SetCommandLineFails != null)
             throw SetCommandLineFails;
         CommandLine = commandLine;
+        if (description != null)
+            Descriptions.Add(description);
     }
 
     public void CopyPermissions(string original, string copy)

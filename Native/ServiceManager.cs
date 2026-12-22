@@ -297,7 +297,7 @@ public static class ServiceManager
             try
             {
                 // Try to stop the service first
-                StopService(service);
+                var stopped = StopService(service);
 
                 if (!DeleteService(service))
                 {
@@ -307,6 +307,11 @@ public static class ServiceManager
                         throw new InvalidOperationException($"Service '{serviceName}' is marked for deletion. Restart the system to finish removing it.");
                     }
                     throw new Win32Exception(error, "Failed to delete the service");
+                }
+
+                if (!stopped)
+                {
+                    throw new InvalidOperationException($"Service '{serviceName}' did not stop, so it is still running. It is marked for deletion: Windows removes it when it ends, or at the next restart of the computer.");
                 }
             }
             finally
@@ -358,15 +363,17 @@ public static class ServiceManager
     }
 
     /// <summary>
-    /// Stop a service
+    /// Stop a service. Returns whether it has stopped (false: Windows can't
+    /// stop it, or it takes too long).
     /// </summary>
-    private static void StopService(IntPtr service)
+    private static bool StopService(IntPtr service)
     {
         var status = new SERVICE_STATUS();
 
         // A stop sent while the service is still starting can get lost: Windows
         // accepts it, .NET's service code ignores it, and Windows then refuses
-        // every further stop. So let the start finish first (up to 60 s).
+        // every further stop (RedisService.exe before 1.0.0; see
+        // RedisServiceLifetime). So let the start finish first (up to 60 s).
         for (int i = 0; i < 300; i++)
         {
             if (!QueryServiceStatus(service, ref status) || status.dwCurrentState != SERVICE_START_PENDING)
@@ -394,10 +401,11 @@ public static class ServiceManager
                 break;
 
             if (status.dwCurrentState == SERVICE_STOPPED)
-                return;
+                return true;
 
             Thread.Sleep(500);
         }
+        return false;
     }
 
     /// <summary>

@@ -223,6 +223,7 @@ public class ConfigSaverTests : IDisposable
         Fails(plan);
         Assert.Equal(plan.Service.ImagePath, _control.CommandLine);
         Assert.Contains(_control.Calls, c => c.Contains("--port 6390"));
+        Assert.Equal(["Redis in-memory data store, port 6390", "Redis in-memory data store, port 6379"], _control.Descriptions);
     }
 
     [Fact]

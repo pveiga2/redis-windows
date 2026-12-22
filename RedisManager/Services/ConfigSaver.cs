@@ -272,7 +272,8 @@ internal static class ConfigSaver
         }
         if (oldImagePath != null)
         {
-            try { control.SetCommandLine(service.Name, oldImagePath, null); }
+            // The description too: it may name the port.
+            try { control.SetCommandLine(service.Name, oldImagePath, service.Description.Length > 0 ? service.Description : null); }
             catch (Exception ex) { failure = (failure != null ? failure + " " : "") + $"The service's command line could not be put back: {Describe(ex)}"; }
         }
         return failure;
