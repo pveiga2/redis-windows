@@ -5,7 +5,7 @@ using RedisService;
 
 namespace RedisManager.UI;
 
-/// <summary>The dark title band: icon, name, this PC and the Redis version.</summary>
+/// <summary>The dark title band: icon, name, this PC, and the versions of this program and of the Redis it came with.</summary>
 internal sealed class HeaderPanel : Panel
 {
     private readonly bool _isAdmin;
@@ -40,7 +40,7 @@ internal sealed class HeaderPanel : Panel
 
         // Right side: version, and a warning when changes aren't possible.
         var right = _isAdmin
-            ? $"Redis {BuildInfo.RedisVersion} for Windows"
+            ? $"Version {BuildInfo.Version}, shipped with Redis {BuildInfo.RedisVersion}"
             : "Read only: not running as administrator";
         // Measured without EndEllipsis: with no width to fit in, that would shorten the result.
         var size = TextRenderer.MeasureText(g, right, Theme.SubtitleFont, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);

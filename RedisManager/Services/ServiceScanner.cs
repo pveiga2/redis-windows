@@ -91,7 +91,26 @@ internal static class ServiceScanner
 
         ReadStatus(manager, info);
         ReadCommandLine(info);
+        info.RedisVersion = ReadRedisVersion(info.ProgramFolder);
         return info;
+    }
+
+    /// <summary>
+    /// The version of redis-server.exe in the service's program folder: after a
+    /// partial update it can differ from the one this program came with.
+    /// </summary>
+    private static string? ReadRedisVersion(string? programFolder)
+    {
+        try
+        {
+            var server = programFolder == null ? null : Path.Combine(programFolder, "redis-server.exe");
+            var version = File.Exists(server) ? FileVersionInfo.GetVersionInfo(server!).ProductVersion : null;
+            return string.IsNullOrWhiteSpace(version) ? null : version;
+        }
+        catch (Exception)
+        {
+            return null; // only shown
+        }
     }
 
     private static bool LooksLikeRedis(string name, string displayName, string imagePath) =>
@@ -139,7 +158,12 @@ internal static class ServiceScanner
         var exeFolder = SafeDirectoryName(exe);
         if (File.Exists(exe))
         {
-            try { info.ExeVersion = FileVersionInfo.GetVersionInfo(exe).ProductVersion; }
+            try
+            {
+                var details = FileVersionInfo.GetVersionInfo(exe);
+                info.ExeVersion = details.ProductVersion;
+                info.ExeProduct = details.ProductName;
+            }
             catch (Exception) { /* version is only shown */ }
         }
 

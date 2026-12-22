@@ -28,15 +28,16 @@
 		<AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
 		<GenerateSupportedRuntime>false</GenerateSupportedRuntime>
 		<!-- Windows version details (Properties > Details), the same as RedisService.exe:
-		     the build passes the Redis version it packages, -p:RedisVersion=8.12.2. -->
+		     WindowsToolsVersion in ..\Directory.Build.props is the version of both. The Redis
+		     version they ship with (-p:RedisVersion=8.12.2) is only named in the product name. -->
 		<RedisVersion Condition="'$(RedisVersion)' == ''">0.0.0</RedisVersion>
-		<Version>$(RedisVersion)</Version>
-		<AssemblyVersion>$(RedisVersion).0</AssemblyVersion>
-		<FileVersion>$(RedisVersion).0</FileVersion>
-		<InformationalVersion>$(RedisVersion)</InformationalVersion>
+		<Version>$(WindowsToolsVersion)</Version>
+		<AssemblyVersion>$(WindowsToolsVersion).0</AssemblyVersion>
+		<FileVersion>$(WindowsToolsVersion).0</FileVersion>
+		<InformationalVersion>$(WindowsToolsVersion)</InformationalVersion>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<AssemblyTitle>Redis service manager</AssemblyTitle>
-		<Product>Redis $(RedisVersion) for Windows (redis-windows fork build)</Product>
+		<Product>Redis for Windows tools (shipped with Redis $(RedisVersion))</Product>
 		<Copyright>Copyright (c) redis-windows contributors. Licensed under the Apache License 2.0.</Copyright>
 		<GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
 		<!-- Asks for administrator rights (installing and controlling services needs them),
