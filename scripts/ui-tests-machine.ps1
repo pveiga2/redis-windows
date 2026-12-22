@@ -29,6 +29,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 $user = 'RedisUiTest'
 $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+$logonScreen = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI'
 $serverManager = 'HKLM:\SOFTWARE\Microsoft\ServerManager'
 $networkPrompt = 'HKLM:\SYSTEM\CurrentControlSet\Control\Network\NewNetworkWindowOff'
 
@@ -95,7 +96,7 @@ if ($Undo) {
     if ((Get-ItemProperty $winlogon).DefaultUserName -eq $user) {
         Set-ItemProperty $winlogon -Name AutoAdminLogon -Value '0'
         Set-ItemProperty $winlogon -Name DefaultUserName -Value ''
-        [RedisUiTests.Lsa]::Store('DefaultPassword', $null)
+        [RedisUiTests.Lsa]::Store('DefaultPassword', [NullString]::Value) # deletes it; a plain $null would arrive as ""
     }
     if (Test-Path $serverManager) { Remove-ItemProperty $serverManager -Name DoNotOpenServerManagerAtLogon -ErrorAction SilentlyContinue }
     Remove-Item $networkPrompt -ErrorAction SilentlyContinue
@@ -108,6 +109,11 @@ if ($Undo) {
         for ($i = 0; $i -lt 30 -and (Test-Path "Registry::HKEY_USERS\$($account.SID.Value)"); $i++) { Start-Sleep -Seconds 1 }
         Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'" | Remove-CimInstance
         Remove-LocalUser -Name $user
+        # The sign-in screen offers the last user: not one that is gone.
+        if ((Get-ItemProperty $winlogon).LastUsedUsername -like "*$user") { Remove-ItemProperty $winlogon -Name LastUsedUsername }
+        if ((Get-ItemProperty $logonScreen).LastLoggedOnUserSID -eq $account.SID.Value) {
+            Remove-ItemProperty $logonScreen -Name LastLoggedOnUser, LastLoggedOnSAMUser, LastLoggedOnDisplayName, LastLoggedOnUserSID, SelectedUserSID -ErrorAction SilentlyContinue
+        }
     }
     Write-Host "Done. Nobody is signed in by itself any more, and $user is gone."
 }
