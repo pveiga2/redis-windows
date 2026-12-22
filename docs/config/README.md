@@ -107,7 +107,7 @@ Details from the Windows run:
 
 - BGSAVE, AOF rewrite, reload: BGSAVE with 200,000 keys: ok (Background saving started) / AOF rewrite after CONFIG SET appendonly yes: ok / Restart loads the data back (200,001 keys from AOF+RDB preamble): ok
 - `maxclients 10000`: You requested maxclients of 10000 requiring at least 10032 max file descriptors. / Server can't set maximum open files to 10032 because of OS error: Operation not permitted. / Current maximum open files is 3200. maxclients has been reduced to 3168 to compensate for low ulimit. If you need higher maxclients increase 'ulimit -n'. / CONFIG SET maxclients 10000: ERR CONFIG SET failed (possibly related to argument 'maxclients') - The operating system is not able to handle the specified number of clients, try with 3168 / CONFIG SET maxclients 100, then back to 3168: OK / OK
-- Many clients at once (up to 3000): Accepting client connection: accept: No buffer space available / PING round trip (median of 20) with N connections open: 1: 0.18 ms, 100: 0.45 ms, 500: 1.54 ms, 1000: 3.88 ms, 1500: 4.79 ms, 2000: 7.58 ms / Opening the connections took 107 s
+- Many clients at once (up to 3000): Accepting client connection: accept: No buffer space available / PING round trip (median of 20) with N connections open: 1: 0.13 ms, 100: 0.41 ms, 500: 1.62 ms, 1000: 3.21 ms, 1500: 4.61 ms, 2000: 6.85 ms / Opening the connections took 141 s
 - Unix socket: redis-cli -s redis.sock PING: PONG / Native (non-MSYS2) client on the socket file: failed: connect: WSAECONNREFUSED (connection refused)
 - Replication (same host): disk-based sync, 50,000 keys then a live write: ok / diskless sync, 50,000 keys then a live write: ok / diskless load, 50,000 keys then a live write: ok
 
