@@ -187,7 +187,9 @@ internal sealed class AddServiceForm : Form
         grid.Controls.Add(copy, 2, row);
         row++;
 
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        // Takes the space left below the last field. Not a percentage row: with
+        // one, a small window gets no scroll bar, or one into empty space.
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.Controls.Add(new Panel { Margin = Padding.Empty, Height = 1 }, 0, row);
         row++;
 
