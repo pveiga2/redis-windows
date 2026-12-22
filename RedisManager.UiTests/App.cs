@@ -136,7 +136,10 @@ internal sealed class App(string exe)
         {
             foreach (var window in Win32.TopWindows(Process.Id).Where(w => w != Main.Handle && !Win32.HasStyle(w, Win32.WS_CAPTION)))
             {
-                found = Element.AllIn(window).FirstOrDefault(e => e.Name == line);
+                // Windows lists the lines of a toolbar button's menu with the button, those of a right-click menu with the menu.
+                var area = Win32.WindowRect(window);
+                found = Element.AllIn(window).Concat(Main.All().Where(e => e.Kind == Kind.MenuItem && area.Contains(e.Bounds)))
+                    .FirstOrDefault(e => e.Name == line)?.ShownIn(window);
                 if (found != null)
                     return true;
             }

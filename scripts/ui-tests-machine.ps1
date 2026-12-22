@@ -68,7 +68,7 @@ if ($Prepare) {
     $secure = ConvertTo-SecureString $password -AsPlainText -Force
     if (Get-LocalUser -Name $user -ErrorAction SilentlyContinue) { Set-LocalUser -Name $user -Password $secure }
     else {
-        New-LocalUser -Name $user -Password $secure -PasswordNeverExpires -AccountNeverExpires -Description 'Clicks through RedisManager.exe (scripts\ui-tests-machine.ps1)' | Out-Null
+        New-LocalUser -Name $user -Password $secure -PasswordNeverExpires -AccountNeverExpires -Description 'Clicks through RedisManager.exe in its tests' | Out-Null
         Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $user
     }
     [RedisUiTests.Lsa]::Store('DefaultPassword', $password)

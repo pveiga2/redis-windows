@@ -52,6 +52,11 @@ internal static class Program
                 app.Main.Button("Refresh").Click();
                 Thread.Sleep(3000);
                 File.WriteAllLines(Path.Combine(output, "elements.txt"), app.Main.All().Select(e => e + "\r\n      children: " + string.Join(" | ", e.Children().Select(c => $"{c.Kind} \"{c.Name}\""))));
+                // The tests start without services and with a fresh list, as without --dump.
+                app.Stop();
+                left = machine.CleanUp();
+                if (left.Length > 0)
+                    throw new InvalidOperationException("Left over from the list of elements and can't be removed: " + left);
             }
 
             var others = Machine.OtherRedisServices();

@@ -86,6 +86,12 @@ internal sealed class Machine(string package)
     public static void StopService(string service)
     {
         using var controller = new ServiceController(service);
+        // While a service still starts, Windows refuses a stop (error 1052) or accepts it and it gets lost;
+        // after a lost one, the service can't be stopped any more (error 1061).
+        if (controller.Status == ServiceControllerStatus.StartPending)
+        {
+            Expect.Soon(() => { controller.Refresh(); return controller.Status != ServiceControllerStatus.StartPending; }, $"{service} finishes starting", 60);
+        }
         if (controller.Status != ServiceControllerStatus.Stopped)
         {
             if (controller.Status != ServiceControllerStatus.StopPending)
@@ -172,8 +178,9 @@ internal sealed class Machine(string package)
         foreach (var name in names)
         {
             Remove(name);
-            if (Exists(name))
-                left.Add("service " + name);
+            // Windows removes a service once no program has it open any more.
+            try { Expect.Soon(() => !Exists(name), $"{name} is gone", 10); }
+            catch (CheckFailedException) { left.Add("service " + name); }
         }
         if (Directory.Exists(ServicesRoot))
         {

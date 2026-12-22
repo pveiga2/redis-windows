@@ -113,7 +113,8 @@ internal static class Win32
     public const int WS_VSCROLL = 0x00200000, WS_CAPTION = 0x00C00000;
 
     /// <summary>Asks a window to close, like its X button.</summary>
-    public static void PostClose(IntPtr window) => PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero);
+    // WM_SYSCOMMAND with SC_CLOSE, as the X sends it; a bare WM_CLOSE counts as "closed by Task Manager", which asks nothing.
+    public static void PostClose(IntPtr window) => PostMessage(window, 0x0112, new IntPtr(0xF060), IntPtr.Zero);
 
     /// <summary>The top-level window a click at this point would go to.</summary>
     public static IntPtr RootAt(Point point) => GetAncestor(WindowFromPoint(new POINT { X = point.X, Y = point.Y }), 2); // GA_ROOT

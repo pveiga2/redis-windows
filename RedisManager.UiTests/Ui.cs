@@ -89,6 +89,9 @@ internal sealed class Element
         Window = window;
     }
 
+    /// <summary>The same element, in the window that shows it: a menu's lines are listed with their button, but clicked in the menu.</summary>
+    public Element ShownIn(IntPtr window) => new(_element, window);
+
     /// <summary>Everything in a window that can be seen, in the order Windows lists it.</summary>
     public static List<Element> AllIn(IntPtr window)
     {
@@ -269,7 +272,9 @@ internal sealed class Dialog(IntPtr handle)
             {
                 var c = caption.Bounds;
                 var middle = c.Top + c.Height / 2;
-                found = all.Where(e => e.Kind is Kind.Edit or Kind.ComboBox && e.Bounds.Left >= c.Left && e.Bounds.Top <= middle && e.Bounds.Bottom >= middle)
+                var inputs = all.Where(e => e.Kind is Kind.Edit or Kind.ComboBox && e.Bounds.Left >= c.Left && e.Bounds.Top <= middle && e.Bounds.Bottom >= middle).ToList();
+                // A number field is a frame (called a drop-down list) with the text field inside; only the inner one knows the number.
+                found = inputs.Where(e => !inputs.Any(i => i.Kind == Kind.Edit && i.Bounds != e.Bounds && e.Bounds.Contains(i.Bounds)))
                     .OrderBy(e => e.Bounds.Left).ThenBy(e => e.Kind == Kind.Edit ? 0 : 1).FirstOrDefault();
                 if (found != null)
                     return true;

@@ -38,11 +38,11 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
     [Test("Main window: everything fits and shows, nothing is active that can't work")]
     public void MainWindow()
     {
-        Layout.Check(Main);
+        report.Picture("window-main");
         foreach (var name in new[] { "Start", "Stop", "Restart", "Add...", "Remove...", "Settings...", "Access...", "Open", "Start type", "Refresh", "About" })
             Main.Button(name);
         Expect.That(Main.Button("Add...").Enabled, "\"Add...\" is greyed out.");
-        report.Picture("window-main");
+        Layout.Check(Main);
     }
 
     [Test("About opens and closes")]
@@ -117,6 +117,8 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
     public void AddService()
     {
         machine.Remove(A);
+        // The Add window knows the services from the list, which is read every 3 seconds.
+        Expect.Soon(() => app.FindRow(A) == null, $"{A} disappears from the list");
         Main.Button("Add...").Click();
         var add = app.Dialog("Add a Redis service");
         add.Field("Service name").Enter(A);
@@ -616,22 +618,40 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         // As if someone had tidied up the permissions: only administrators and Windows itself are left.
         Machine.Run("icacls.exe", $"\"{Machine.DataFolder(A)}\" /inheritance:d /T");
         Machine.Run("icacls.exe", $"\"{Machine.DataFolder(A)}\" /remove:g \"NT SERVICE\\{A}\" *S-1-5-32-545 *S-1-3-0 /T");
-        app.Select(A);
-        Keyboard.Press(Keys.F5);
-        Expect.Soon(() => app.Row(A).Redis.Contains("access problem"), "the list shows the access problem", 40);
-        Layout.Check(Main);
-        report.Picture("window-access-problem");
-        Main.Button("Show and fix...").Click();
-        var access = app.Dialog("Access: " + A);
-        Layout.Check(access);
-        report.Picture("window-access");
-        access.Button("Fix access").Click();
-        var result = app.Dialog("Access: " + A, 60);
-        Expect.Contains("can now use all files", result.Text(), "The result of the fix");
-        result.Button("Close").Click();
-        result.ExpectClosed();
-        app.WaitFor(A, "Running", "Responding");
-        Expect.Same("OK", Redis.Of(A).Send("SAVE"), "Redis's answer to SAVE after the fix");
+        var isFixed = false;
+        try
+        {
+            app.Select(A);
+            Keyboard.Press(Keys.F5);
+            Expect.Soon(() => app.Row(A).Redis.Contains("access problem"), "the list shows the access problem", 40);
+            // Said at the end, so that a layout problem doesn't keep the fix from being tested.
+            var problems = Layout.Problems(Main);
+            report.Picture("window-access-problem");
+            Main.Button("Show and fix...").Click();
+            var access = app.Dialog("Access: " + A);
+            Layout.Check(access);
+            report.Picture("window-access");
+            access.Button("Fix access").Click();
+            access.ExpectClosed(); // the result has the same title
+            var result = app.Dialog("Access: " + A, 60);
+            Expect.Contains("can now use all files", result.Text(), "The result of the fix");
+            result.Button("Close").Click();
+            result.ExpectClosed();
+            app.WaitFor(A, "Running", "Responding");
+            Expect.Same("OK", Redis.Of(A).Send("SAVE"), "Redis's answer to SAVE after the fix");
+            isFixed = true;
+            Expect.That(problems.Count == 0, $"With the access problem showing, not everything fits: {string.Join("; ", problems)}.");
+        }
+        finally
+        {
+            // The next tests need the folder, also if Redis Manager didn't fix it.
+            // Twice: with (OI)(CI), icacls leaves out the files that are already there.
+            if (!isFixed)
+            {
+                Machine.Run("icacls.exe", $"\"{Machine.DataFolder(A)}\" /grant \"NT SERVICE\\{A}:(OI)(CI)M\" /T");
+                Machine.Run("icacls.exe", $"\"{Machine.DataFolder(A)}\\*\" /grant \"NT SERVICE\\{A}:M\" /T");
+            }
+        }
     }
 
     [Test("Open menu: Notepad opens the config file; lines that don't apply are greyed out")]
@@ -851,6 +871,8 @@ internal sealed class Scenarios(App app, Machine machine, Report report)
         app.WaitFor(A, "Running", "Responding");
         app.Use(A, "Restart");
         app.Dialog("Restart Redis service").Answer(OK);
+        // Not before the work has begun: a close sent in the same instant as the answer comes too early.
+        Expect.Soon(() => app.Row(A).Status == "Restarting...", () => $"the list shows that {A} restarts ({app.FindRow(A)})", 5);
         PostClose(Main.Handle);
         var question = app.Dialog("Redis Manager", 3);
         Expect.Contains("Still working on", question.Text(), "The question");
