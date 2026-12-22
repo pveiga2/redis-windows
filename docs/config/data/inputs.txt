@@ -1,0 +1,10 @@
+# What this guide was made from (scripts/config-guide-inputs.ps1). Releases reuse the guide while this stays the same.
+048c952b2e2625af56ed152431a18556804a322d  Redis 8.12.2
+a7e13d0d28a075e8fde53b5fda7f74e1af734ddd18a706f8171ff9a00f89558b  app.manifest
+2482e2b26a1d1a0fa41768038454c15c9d69008260575df391baeea5778d5d39  scripts/build-msys2.ps1
+f1f684fad201dc760147f206a0c54b18c2bc62d89ad3f200970e9d09796c2dc5  scripts/build-msys2.sh
+05996db5880cb3e2dc8dd25fe1b8a0f48e5b9b23f399f347632890dcf7b4db02  toolchain/toolchain.lock
+ff68107caa826e123e12fe10de6c3f19864cacfdbeba75e953750fc56ba05213  scripts/config-guide-linux.sh
+d02c2c7638b63fe4927bfabb57b582fa7e6fb260c605fa25463774dc3a966fe0  scripts/config-guide-windows.ps1
+405bc43e35796da0e4d8a03c476d54e5d9cd8a7fe6aa4a6ca676fbf59488ea9f  tools/config-guide/configguide.py
+8e04796b220d8ff9d5abf5dea0db053293c8654a3a0c20c3dc068e1e831d3cb7  tools/config-guide/windows-notes.md

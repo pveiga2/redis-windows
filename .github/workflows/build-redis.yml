@@ -22,6 +22,11 @@ on:
         required: false
         type: boolean
         default: true
+      # Make the configuration guide even if nothing it depends on changed.
+      regenerate_guide:
+        required: false
+        type: boolean
+        default: false
     outputs:
       release_version:
         description: "The version of Redis being built"
@@ -40,6 +45,7 @@ jobs:
       tools_version: ${{ steps.setup.outputs.tools_version }}
       previous_tag: ${{ steps.setup.outputs.previous_tag }}
       source_commit: ${{ steps.setup.outputs.source_commit }}
+      guide: ${{ steps.guide.outputs.guide }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +91,30 @@ jobs:
 
           $releaseInfo = ConvertFrom-Json(Invoke-WebRequest -Headers @{'Authorization' = 'Bearer ${{ secrets.GITHUB_TOKEN }}'} -Uri "https://api.github.com/repos/redis/redis/releases/tags/$version").Content
           $releaseInfo.body -Replace '\#1', 'https://github.com/redis/redis/pull/1' | Set-Content .\redis_latest_body.txt
+
+      # The configuration guide takes a Linux build and a test of every option on
+      # both systems, so it is made only when needed. Result:
+      #   make   build and test it now (config-guide-linux and config-guide jobs)
+      #   reuse  a release with nothing changed: use docs/config as it is
+      #   skip   a test build: no guide
+      - name: Decide whether to make the configuration guide
+        id: guide
+        env:
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          REGENERATE_GUIDE: ${{ inputs.regenerate_guide }}
+        run: |
+          $changed = @(./scripts/config-guide-inputs.ps1 -Version $env:RELEASE_VERSION)
+          if ($env:REGENERATE_GUIDE -eq 'true') {
+            $guide = 'make'; $why = 'made in this run, because "Regenerate the guide" is ticked'
+          } elseif ($env:PUBLISH_RELEASE -ne 'true') {
+            $guide = 'skip'; $why = 'left out, because this is a test build'
+          } elseif ($changed) {
+            $guide = 'make'; $why = "made in this run, because this changed since the last one: $($changed -join ', ')"
+          } else {
+            $guide = 'reuse'; $why = 'reused from docs/config, because nothing it depends on has changed'
+          }
+          Write-Host "::notice title=Configuration guide::Configuration guide: $why"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "guide=$guide"
 
       # Exact SDK from global.json (rollForward disabled) and exact NuGet
       # packages from packages.lock.json (locked-mode restore), as on a local PC.
@@ -275,9 +305,11 @@ jobs:
 
   # Configuration guide (docs/config): every option from the Redis source,
   # checked against this build on Windows, with a Linux build of the same
-  # source as the reference for what upstream Redis does.
+  # source as the reference for what upstream Redis does. Both jobs run only when
+  # the prepare job decided to make the guide.
   config-guide-linux:
     needs: prepare
+    if: ${{ needs.prepare.outputs.guide == 'make' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -305,6 +337,7 @@ jobs:
 
   config-guide:
     needs: [prepare, build-msys2, config-guide-linux]
+    if: ${{ needs.prepare.outputs.guide == 'make' }}
     runs-on: windows-latest
     permissions:
       contents: read
@@ -335,10 +368,13 @@ jobs:
         timeout-minutes: 30
         env:
           REDIS_DIST: ${{ needs.prepare.outputs.redis_dist }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
         run: |
           Expand-Archive "$env:REDIS_DIST-msys2-with-Service.zip" -DestinationPath .
           ./scripts/config-guide-windows.ps1 -Python $env:PINNED_PYTHON -MsysRoot "$env:RUNNER_TEMP\msys64" `
             -Dist "$env:REDIS_DIST-msys2-with-Service" -Guide guide
+          # What it was made from, so later releases can tell whether it still holds.
+          ./scripts/config-guide-inputs.ps1 -Version $env:RELEASE_VERSION -OutFile guide/out/config/data/inputs.txt
 
       - name: Compare with docs/config in this commit
         shell: bash
@@ -366,8 +402,8 @@ jobs:
 
   release:
     needs: [prepare, build-msys2, attest, config-guide]
-    # The guide doesn't hold back a release: without it, the release goes out
-    # without the guide.
+    # The guide doesn't hold back a release: if making it fails, the release
+    # goes out without the guide. Its jobs are skipped when the guide is reused.
     if: ${{ !cancelled() && inputs.publish_release && needs.build-msys2.result == 'success' && needs.attest.result == 'success' }}
     runs-on: windows-latest
     permissions:
@@ -390,6 +426,7 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
+          GUIDE: ${{ needs.prepare.outputs.guide }}
           GUIDE_RESULT: ${{ needs.config-guide.result }}
           # Git Bash on Windows rewrites arguments that look like Unix paths
           # before calling git.exe ("origin/main:.github/x" became
@@ -413,7 +450,9 @@ jobs:
           # Read the newest version from the checked-out file, not with
           # "git show rev:path" (see MSYS_NO_PATHCONV above).
           latest=$(tr -d '[:space:]' < .github/redis_latest_version.txt)
-          if [ "$GUIDE_RESULT" != "success" ]; then
+          if [ "$GUIDE" = "reuse" ]; then
+            echo "Nothing the guide depends on has changed; docs/config stays as it is"
+          elif [ "$GUIDE_RESULT" != "success" ]; then
             echo "::warning::No configuration guide for this release (config-guide job: $GUIDE_RESULT)"
           elif [ "$latest" = "$RELEASE_VERSION" ]; then
             rm -rf docs/config
@@ -472,6 +511,8 @@ jobs:
           ) | Out-File -FilePath release_body.txt
           if ('${{ needs.config-guide.result }}' -eq 'success') {
             "`nConfiguration guide: every redis.conf option checked against this build on Windows, in ``${{ env.REDIS_DIST }}-config-guide.zip``." | Out-File -Append -FilePath release_body.txt
+          } elseif ('${{ needs.prepare.outputs.guide }}' -eq 'reuse') {
+            "`nConfiguration guide: every redis.conf option checked on Windows, in ``${{ env.REDIS_DIST }}-config-guide.zip``. The checks ran on an earlier build, not on this one: the Redis version, the way Redis is built and the checks themselves have not changed since." | Out-File -Append -FilePath release_body.txt
           }
           "`n## SHA-256 hashes`n" | Out-File -Append -FilePath release_body.txt
           Get-Content -Path redis-msys2-builds/hashes-msys2.txt | Out-File -Append -FilePath release_body.txt
@@ -513,9 +554,16 @@ jobs:
             redis-msys2-builds/SHA256SUMS
 
       - name: Attach the configuration guide
-        if: ${{ needs.config-guide.result == 'success' }}
+        if: ${{ needs.config-guide.result == 'success' || needs.prepare.outputs.guide == 'reuse' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Compress-Archive -Path redis-config-guide/config -DestinationPath "${{ env.REDIS_DIST }}-config-guide.zip"
+          if ('${{ needs.prepare.outputs.guide }}' -eq 'reuse') {
+            # From git, not from the checked-out files, which have CRLF line
+            # endings on a Windows runner.
+            git -c core.autocrlf=false archive --format=zip --prefix=config/ -o "${{ env.REDIS_DIST }}-config-guide.zip" HEAD:docs/config
+            if ($LASTEXITCODE -ne 0) { throw 'Could not zip docs/config' }
+          } else {
+            Compress-Archive -Path redis-config-guide/config -DestinationPath "${{ env.REDIS_DIST }}-config-guide.zip"
+          }
           gh release upload "${{ env.RELEASE_TAG }}" "${{ env.REDIS_DIST }}-config-guide.zip" --repo "${{ github.repository }}" --clobber
