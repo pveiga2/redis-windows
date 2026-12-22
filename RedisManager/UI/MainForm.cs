@@ -25,6 +25,7 @@ internal sealed class MainForm : Form
     private readonly ImageList _dots = new();
     private readonly TabControl _tabs = new();
     private readonly TableLayoutPanel _details = new();
+    private Panel _detailsScroll = null!; // BuildBody
     private readonly ListView _events = new DoubleBufferedListView();
     private readonly TextBox _eventText = new();
     private readonly Label _eventsNote = new();
@@ -307,15 +308,14 @@ internal sealed class MainForm : Form
         split.Panel1.Controls.Add(_list);
 
         // Details tab: label / value pairs, values selectable for copying.
-        _details.Dock = DockStyle.Fill;
         _details.ColumnCount = 2;
-        _details.AutoScroll = true;
         _details.BackColor = Color.White;
         _details.Padding = new Padding(Theme.S(12), Theme.S(8), Theme.S(12), Theme.S(8));
         _details.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var detailsPage = new TabPage("Details") { BackColor = Color.White };
-        detailsPage.Controls.Add(_details);
+        _detailsScroll = Theme.Scrolling(_details);
+        detailsPage.Controls.Add(_detailsScroll);
 
         // Events tab: recent Windows events for the selected service.
         _events.View = View.Details;
@@ -627,7 +627,7 @@ internal sealed class MainForm : Form
         {
             _detailsKey = key;
             // The same service with a new status: stay where the user scrolled to.
-            var scrolled = _detailsFor == Selected?.Name ? -_details.AutoScrollPosition.Y : 0;
+            var scrolled = _detailsFor == Selected?.Name ? -_detailsScroll.AutoScrollPosition.Y : 0;
             _detailsFor = Selected?.Name;
             _details.SuspendLayout();
             try
@@ -638,17 +638,13 @@ internal sealed class MainForm : Form
                 _details.RowStyles.Clear();
                 foreach (var detail in details)
                     AddDetail(detail);
-                // Takes the space left below the last line. Not a percentage row:
-                // with one, the panel never shows its scroll bar.
-                _details.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                _details.Controls.Add(new Label { AutoSize = false, Height = Theme.S(12) }, 0, _details.RowStyles.Count - 1);
                 _details.RowCount = _details.RowStyles.Count;
             }
             finally
             {
                 _details.ResumeLayout();
             }
-            _details.AutoScrollPosition = new Point(0, scrolled);
+            _detailsScroll.AutoScrollPosition = new Point(0, scrolled);
         }
         LoadEventsIfShown(force: false);
     }

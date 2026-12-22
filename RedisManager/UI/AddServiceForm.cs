@@ -84,10 +84,8 @@ internal sealed class AddServiceForm : Form
     {
         var grid = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
             ColumnCount = 3,
-            Padding = new Padding(Theme.S(18), Theme.S(14), Theme.S(18), 0),
-            AutoScroll = true
+            Padding = new Padding(Theme.S(18), Theme.S(14), Theme.S(18), 0)
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -187,12 +185,6 @@ internal sealed class AddServiceForm : Form
         grid.Controls.Add(copy, 2, row);
         row++;
 
-        // Takes the space left below the last field. Not a percentage row: with
-        // one, a small window gets no scroll bar, or one into empty space.
-        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        grid.Controls.Add(new Panel { Margin = Padding.Empty, Height = 1 }, 0, row);
-        row++;
-
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, Theme.S(8), 0, 0) };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(Theme.S(88), 0) };
         _install.MinimumSize = new Size(Theme.S(88), 0);
@@ -215,7 +207,7 @@ internal sealed class AddServiceForm : Form
         footer.Resize += (_, _) => _messages.Rewrap();
 
         // Docking order: the last control added is placed first.
-        Controls.Add(grid);
+        Controls.Add(Theme.Scrolling(grid));
         Controls.Add(footer);
         AcceptButton = _install;
         CancelButton = cancel;

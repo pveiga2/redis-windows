@@ -126,15 +126,13 @@ internal sealed class ConfigEditorForm : Form
             Tab = new TabPage(title) { BackColor = Color.White, Padding = Padding.Empty };
             _grid = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
                 ColumnCount = 2,
-                AutoScroll = true,
                 Padding = new Padding(Theme.S(14), Theme.S(12), Theme.S(14), Theme.S(8)),
                 BackColor = Color.White
             };
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            Tab.Controls.Add(_grid);
+            Tab.Controls.Add(Theme.Scrolling(_grid));
             _grid.Resize += (_, _) => Rewrap();
         }
 
@@ -220,15 +218,7 @@ internal sealed class ConfigEditorForm : Form
 
         public void HelpText(string text, bool underInput = true, int indent = 0) => HelpText(Help(text), underInput, indent);
 
-        public void End()
-        {
-            // Takes the space left below the last field. Not a percentage row: with
-            // one, the page scrolls on into empty space.
-            _grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            _grid.Controls.Add(new Panel { Height = Theme.S(12), Margin = Padding.Empty }, 0, _row);
-            _row++;
-            _grid.RowCount = _row;
-        }
+        public void End() => _grid.RowCount = _row;
     }
 
     private void BuildLayout()
