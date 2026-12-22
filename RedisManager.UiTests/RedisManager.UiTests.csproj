@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- Tests that operate the real RedisManager.exe like a person: they click,
+	     type and look at the windows, and check on the side (Windows' service
+	     list, redis.conf, a connection to Redis) that what the window says is true.
+	     They install, stop and remove services named UiTest-*, so they only run on
+	     a machine meant for that: scripts/ui-tests.ps1.
+	     .NET Framework 4.6.2 like RedisManager.exe: runs on any Windows without
+	     installing anything. -->
+	<PropertyGroup>
+		<TargetFramework>net462</TargetFramework>
+		<OutputType>Exe</OutputType>
+		<LangVersion>latest</LangVersion>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<RootNamespace>RedisManager.UiTests</RootNamespace>
+		<PlatformTarget>x64</PlatformTarget>
+		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+		<SelfContained>false</SelfContained>
+		<Prefer32Bit>false</Prefer32Bit>
+		<DebugType>embedded</DebugType>
+		<AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+		<GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<!-- The same manifest as RedisManager.exe: administrator rights, and the same
+		     view of the screen's pixels at every scaling. -->
+		<ApplicationManifest>..\RedisManager\app.manifest</ApplicationManifest>
+		<!-- Same packages on every machine (see packages.lock.json). -->
+		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+		<RestoreLockedMode Condition="'$(RestoreLockedMode)' == ''">true</RestoreLockedMode>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+		<!-- The .NET declarations of UI Automation, the Windows interface screen readers use. -->
+		<PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Reference Include="System.Windows.Forms" />
+		<Reference Include="System.Drawing" />
+		<Reference Include="System.ServiceProcess" />
+	</ItemGroup>
+
+</Project>
