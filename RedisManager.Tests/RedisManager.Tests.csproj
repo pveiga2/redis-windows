@@ -37,6 +37,7 @@
 		     IServiceControl, which the tests replace with a fake. -->
 		<Compile Include="..\RedisManager\GlobalUsings.cs" Link="Linked\GlobalUsings.cs" />
 		<Compile Include="..\RedisManager\Services\ConfigSaver.cs" Link="Linked\ConfigSaver.cs" />
+		<Compile Include="..\RedisManager\Services\EventText.cs" Link="Linked\EventText.cs" />
 		<Compile Include="..\RedisManager\Services\InstallCheck.cs" Link="Linked\InstallCheck.cs" />
 		<Compile Include="..\RedisManager\Services\IServiceControl.cs" Link="Linked\IServiceControl.cs" />
 		<Compile Include="..\RedisManager\Services\Operation.cs" Link="Linked\Operation.cs" />

@@ -37,6 +37,36 @@ internal static class Theme
     /// <summary>A size in pixels at 96 DPI, scaled to this screen.</summary>
     public static int S(int pixels) => (int)Math.Round(pixels * DpiScale);
 
+    /// <summary>
+    /// Puts a grid into a panel that scrolls when the grid is higher than the
+    /// space there is. The grid must not scroll by itself (AutoScroll): it then
+    /// also lays its rows out in the scrolled size, keeps a size that was once
+    /// too high, and scrolls into empty space or not far enough.
+    /// </summary>
+    public static Panel Scrolling(TableLayoutPanel grid)
+    {
+        grid.Dock = DockStyle.Top;
+        grid.AutoSize = true;
+        grid.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White };
+        scroll.Controls.Add(grid);
+        return scroll;
+    }
+
+    /// <summary>
+    /// Sets a window's client size and smallest size (both at 96 DPI), but never
+    /// larger than the screen without the taskbar, so no button ends up out of reach.
+    /// Set the border style first: it counts too.
+    /// </summary>
+    public static void SetSize(Form form, int width, int height, int minWidth, int minHeight)
+    {
+        var screen = Form.ActiveForm is { } active ? Screen.FromControl(active) : Screen.PrimaryScreen;
+        var area = screen.WorkingArea.Size;
+        form.ClientSize = new Size(S(width), S(height));
+        form.Size = new Size(Math.Min(form.Width, area.Width), Math.Min(form.Height, area.Height));
+        form.MinimumSize = new Size(Math.Min(S(minWidth), area.Width), Math.Min(S(minHeight), area.Height));
+    }
+
     private static float ReadDpiScale()
     {
         try

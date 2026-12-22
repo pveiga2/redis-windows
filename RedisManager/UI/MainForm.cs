@@ -25,6 +25,7 @@ internal sealed class MainForm : Form
     private readonly ImageList _dots = new();
     private readonly TabControl _tabs = new();
     private readonly TableLayoutPanel _details = new();
+    private Panel _detailsScroll = null!; // BuildBody
     private readonly ListView _events = new DoubleBufferedListView();
     private readonly TextBox _eventText = new();
     private readonly Label _eventsNote = new();
@@ -72,8 +73,7 @@ internal sealed class MainForm : Form
         BackColor = Theme.WindowBack;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(Theme.S(1100), Theme.S(700));
-        MinimumSize = new Size(Theme.S(760), Theme.S(480));
+        Theme.SetSize(this, 1100, 700, minWidth: 760, minHeight: 480);
         KeyPreview = true;
 
         var split = BuildBody();
@@ -271,15 +271,29 @@ internal sealed class MainForm : Form
         _list.SmallImageList = _dots;
         _list.Dock = DockStyle.Fill;
         _list.ContextMenuStrip = _contextMenu;
-        _list.Columns.Add("Service", Theme.S(160));
-        _list.Columns.Add("Status", Theme.S(115));
-        _list.Columns.Add("Redis", Theme.S(170));
-        _list.Columns.Add("Port", Theme.S(55));
-        _list.Columns.Add("Start type", Theme.S(140));
-        _list.Columns.Add("Runs as", Theme.S(215));
-        _list.Columns.Add("Wrapper", Theme.S(95));
-        _list.Columns.Add("Display name", Theme.S(220));
-        _list.SelectedIndexChanged += (_, _) => { UpdateActions(); ShowDetails(); };
+        _list.Columns.Add("Service", Theme.S(150));
+        _list.Columns.Add("Status", Theme.S(105));
+        _list.Columns.Add("Redis", Theme.S(165));
+        _list.Columns.Add("Port", Theme.S(50));
+        _list.Columns.Add("Start type", Theme.S(130));
+        _list.Columns.Add("Runs as", Theme.S(195));
+        _list.Columns.Add("Wrapper", Theme.S(90));
+        _list.Columns.Add("Display name", Theme.S(160));
+        // The last column takes the space that is left.
+        _list.Resize += (_, _) =>
+        {
+            var others = _list.Columns.Cast<ColumnHeader>().Take(_list.Columns.Count - 1).Sum(c => c.Width);
+            _list.Columns[_list.Columns.Count - 1].Width =
+                Math.Max(Theme.S(160), _list.Width - others - SystemInformation.VerticalScrollBarWidth - Theme.S(4));
+        };
+        _list.SelectedIndexChanged += (_, _) =>
+        {
+            // An error about the service selected before goes with the next refresh.
+            if (!_showingServices)
+                _statusErrorUntil = DateTime.MinValue;
+            UpdateActions();
+            ShowDetails();
+        };
         _list.DoubleClick += (_, _) => { if (Selected != null) _tabs.SelectedIndex = 0; };
         _list.ColumnClick += (_, e) => SortBy(e.Column);
 
@@ -294,15 +308,14 @@ internal sealed class MainForm : Form
         split.Panel1.Controls.Add(_list);
 
         // Details tab: label / value pairs, values selectable for copying.
-        _details.Dock = DockStyle.Fill;
         _details.ColumnCount = 2;
-        _details.AutoScroll = true;
         _details.BackColor = Color.White;
         _details.Padding = new Padding(Theme.S(12), Theme.S(8), Theme.S(12), Theme.S(8));
         _details.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var detailsPage = new TabPage("Details") { BackColor = Color.White };
-        detailsPage.Controls.Add(_details);
+        _detailsScroll = Theme.Scrolling(_details);
+        detailsPage.Controls.Add(_detailsScroll);
 
         // Events tab: recent Windows events for the selected service.
         _events.View = View.Details;
@@ -332,11 +345,13 @@ internal sealed class MainForm : Form
         _eventsNote.TextAlign = ContentAlignment.MiddleLeft;
         _eventsNote.ForeColor = Theme.MutedText;
         _eventsNote.Padding = new Padding(Theme.S(6), 0, 0, 0);
-        _eventsNote.Text = "Source \"Redis\": written by RedisService.exe, shared by all Redis services on this PC. Service Control Manager: Windows' own events for this service.";
+        _eventsNote.Text = "\"Redis\": from all Redis services on this PC. \"Service Control Manager\": Windows' own events for this service.";
         var eventsPage = new TabPage("Recent events") { BackColor = Color.White };
         eventsPage.Controls.Add(_events);
         eventsPage.Controls.Add(_eventText);
         eventsPage.Controls.Add(_eventsNote);
+        // In a small window, the list needs the space more than the text below it.
+        eventsPage.Resize += (_, _) => _eventText.Height = Math.Min(Theme.S(70), Math.Max(Theme.S(20), eventsPage.ClientSize.Height / 3));
 
         _tabs.Dock = DockStyle.Fill;
         _tabs.TabPages.Add(detailsPage);
@@ -439,9 +454,13 @@ internal sealed class MainForm : Form
         }
     }
 
+    /// <summary>The list is being updated: a change of the selection isn't the user's.</summary>
+    private bool _showingServices;
+
     private void ShowServices()
     {
         var selectedName = Selected?.Name;
+        _showingServices = true;
         _list.BeginUpdate();
         try
         {
@@ -495,6 +514,7 @@ internal sealed class MainForm : Form
         finally
         {
             _list.EndUpdate();
+            _showingServices = false;
         }
         _empty.Visible = _services.Count == 0;
         _empty.BringToFront();
@@ -538,9 +558,10 @@ internal sealed class MainForm : Form
     {
         var service = Selected;
         var busy = service != null && _busy.ContainsKey(service.Name);
-        var canChange = _isAdmin && service != null && !busy;
+        var canChange = _isAdmin && service != null && !busy && !_closeWhenDone;
         _startButton.Enabled = canChange && service!.IsStopped && service.StartMode != StartMode.Disabled;
-        _stopButton.Enabled = canChange && (service!.IsRunning || service.Status is ServiceControllerStatus.StartPending or ServiceControllerStatus.Paused);
+        // Not while it is starting: a stop sent then can get lost (see ServiceOperations.Stop).
+        _stopButton.Enabled = canChange && (service!.IsRunning || service.Status == ServiceControllerStatus.Paused);
         _restartButton.Enabled = canChange && service!.IsRunning;
         _removeButton.Enabled = canChange;
         _startTypeButton.Enabled = canChange;
@@ -548,8 +569,8 @@ internal sealed class MainForm : Form
         _settingsButton.ToolTipText = service != null && !service.ConfigFileExists
             ? "The config file of this service was not found, so its settings can't be shown"
             : "Change the selected service's Redis settings: memory, password, saving data... (Ctrl+E)";
-        _accessButton.Enabled = service?.Access != null && !busy;
-        _addButton.Enabled = _isAdmin;
+        _accessButton.Enabled = service?.Access != null && !busy && !_closeWhenDone;
+        _addButton.Enabled = _isAdmin && !_closeWhenDone;
         _openButton.Enabled = service != null;
 
         _startButton.ToolTipText = service?.StartMode == StartMode.Disabled
@@ -570,7 +591,7 @@ internal sealed class MainForm : Form
         public string Key => $"{Label}\u0001{Value}\u0001{Color}\u0001{Mono}";
     }
 
-    private string? _detailsKey;
+    private string? _detailsKey, _detailsFor;
 
     private void ShowAccessBar(RedisServiceInfo? service)
     {
@@ -581,7 +602,18 @@ internal sealed class MainForm : Form
             _accessMessage.SetMessage(problems[0].Describe(report.Account)
                 + (problems.Count > 1 ? $" (and {problems.Count - 1} more)" : ""), Banner.Style.Warning);
         }
-        _accessBar.Visible = report is { HasProblems: true };
+        var show = report is { HasProblems: true };
+        if (_accessBar.Visible == show)
+            return;
+        _accessBar.Visible = show;
+        if (show)
+        {
+            // Hidden, the bar had no real width, so its text was wrapped for a
+            // narrow one: wrap it again and take the height that needs.
+            _accessMessage.Rewrap();
+            _accessBar.PerformLayout();
+            _accessBar.Parent?.PerformLayout();
+        }
     }
 
     private void ShowDetails()
@@ -594,6 +626,9 @@ internal sealed class MainForm : Form
         if (key != _detailsKey)
         {
             _detailsKey = key;
+            // The same service with a new status: stay where the user scrolled to.
+            var scrolled = _detailsFor == Selected?.Name ? -_detailsScroll.AutoScrollPosition.Y : 0;
+            _detailsFor = Selected?.Name;
             _details.SuspendLayout();
             try
             {
@@ -603,14 +638,13 @@ internal sealed class MainForm : Form
                 _details.RowStyles.Clear();
                 foreach (var detail in details)
                     AddDetail(detail);
-                _details.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-                _details.Controls.Add(new Label { AutoSize = false, Height = 1 }, 0, _details.RowStyles.Count - 1);
                 _details.RowCount = _details.RowStyles.Count;
             }
             finally
             {
                 _details.ResumeLayout();
             }
+            _detailsScroll.AutoScrollPosition = new Point(0, scrolled);
         }
         LoadEventsIfShown(force: false);
     }
@@ -800,28 +834,37 @@ internal sealed class MainForm : Form
         ShowServices();
         _progress.Visible = true;
         var progress = new Progress<string>(message => SetStatus(message));
+        Action? showResult = null;
         try
         {
             var result = await Task.Run(() => operation(service, progress));
             SetStatus(result.Message + (result.Warning != null ? " " + result.Warning : ""), error: result.Warning != null);
-            if ((showSuccessDialog || result.Warning != null) && CanShowDialogs)
-                ResultDialog.Show(this, $"{title}: {service.Name}", result);
+            if (showSuccessDialog || result.Warning != null)
+                showResult = () => ResultDialog.Show(this, $"{title}: {service.Name}", result);
         }
         catch (Exception ex)
         {
             SetStatus(ex is OperationFailedException ? ex.Message : $"{title} failed: {ServiceOperations.Describe(ex)}", error: true);
-            if (CanShowDialogs)
-                ResultDialog.ShowFailure(this, $"{title}: {service.Name}", ex);
+            showResult = () => ResultDialog.ShowFailure(this, $"{title}: {service.Name}", ex);
         }
-        finally
-        {
-            _busy.Remove(service.Name);
-            _access.TryRemove(service.Name, out _);
-            _progress.Visible = _busy.Count > 0;
-            RefreshServices();
-            if (_tabs.SelectedIndex == 1)
-                LoadEventsIfShown(force: true);
-        }
+        Finished(service.Name, showResult);
+    }
+
+    /// <summary>
+    /// After an operation: the list shows the service as it is now, also
+    /// behind the window with the result.
+    /// </summary>
+    private void Finished(string serviceName, Action? showResult)
+    {
+        _busy.Remove(serviceName);
+        _access.TryRemove(serviceName, out _);
+        _progress.Visible = _busy.Count > 0;
+        RefreshServices();
+        if (_tabs.SelectedIndex == 1)
+            LoadEventsIfShown(force: true);
+        if (CanShowDialogs)
+            showResult?.Invoke();
+        CloseIfDone();
     }
 
     // The service is taken before the question is asked: the list refreshes
@@ -906,30 +949,22 @@ internal sealed class MainForm : Form
             request = dialog.Request;
         }
 
-        var placeholder = new RedisServiceInfo { Name = request.ServiceName };
         _busy[request.ServiceName] = "Installing...";
         _progress.Visible = true;
         var progress = new Progress<string>(message => SetStatus(message));
+        Action showResult;
         try
         {
             var result = await Task.Run(() => ServiceSetup.Install(request, progress));
             SetStatus(result.Message, error: result.Warning != null);
-            if (CanShowDialogs)
-                ResultDialog.Show(this, $"Add: {request.ServiceName}", result);
+            showResult = () => ResultDialog.Show(this, $"Add: {request.ServiceName}", result);
         }
         catch (Exception ex)
         {
             SetStatus(ex is OperationFailedException ? ex.Message : "Install failed: " + ServiceOperations.Describe(ex), error: true);
-            if (CanShowDialogs)
-                ResultDialog.ShowFailure(this, $"Add: {request.ServiceName}", ex);
+            showResult = () => ResultDialog.ShowFailure(this, $"Add: {request.ServiceName}", ex);
         }
-        finally
-        {
-            _busy.Remove(placeholder.Name);
-            _access.TryRemove(placeholder.Name, out _);
-            _progress.Visible = _busy.Count > 0;
-            RefreshServices();
-        }
+        Finished(request.ServiceName, showResult);
     }
 
     /// <summary>
@@ -1024,6 +1059,7 @@ internal sealed class MainForm : Form
         finally
         {
             _busy.Remove(service.Name);
+            CloseIfDone();
         }
         RefreshServices();
     }
@@ -1148,21 +1184,42 @@ internal sealed class MainForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    /// <summary>Close as soon as the running operations have finished.</summary>
+    private bool _closeWhenDone;
+
+    /// <summary>
+    /// Never closes in the middle of an operation: a restart or saved settings
+    /// are several steps, and it is this program that starts Redis again (or
+    /// puts the old settings back) at the end.
+    /// </summary>
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (_busy.Count > 0 && e.CloseReason == CloseReason.UserClosing)
+        if (_busy.Count > 0 && e.CloseReason != CloseReason.WindowsShutDown)
         {
-            var text = $"Still working on: {string.Join(", ", _busy.Select(b => $"{b.Key} ({b.Value.TrimEnd('.').ToLowerInvariant()})"))}.\r\n\r\n" +
-                       "Close anyway? Windows finishes what it is doing; you only stop seeing the progress here.";
-            if (MessageBox.Show(this, text, "Redis Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            e.Cancel = true;
+            // Not asked again, and not asked when another program closes the window.
+            if (_closeWhenDone || e.CloseReason != CloseReason.UserClosing)
             {
-                e.Cancel = true;
+                _closeWhenDone = true;
                 return;
             }
+            var text = $"Still working on: {string.Join(", ", _busy.Select(b => $"{b.Key} ({b.Value.TrimEnd('.').ToLowerInvariant()})"))}.\r\n\r\n" +
+                       "Redis Manager has to finish this first; closing now could leave Redis stopped. Close it by itself as soon as it's done?";
+            _closeWhenDone = MessageBox.Show(this, text, "Redis Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            UpdateActions(); // nothing new once it is about to close
+            CloseIfDone(); // it may have finished while the question was open
+            return;
         }
         _closing = true;
         _timer.Stop();
         base.OnFormClosing(e);
+    }
+
+    /// <summary>After every operation: closes the window if the user asked for that meanwhile.</summary>
+    private void CloseIfDone()
+    {
+        if (_closeWhenDone && _busy.Count == 0 && !_closing && IsHandleCreated)
+            BeginInvoke(new Action(Close)); // not from inside another event
     }
 
     private static bool IsAdministrator()

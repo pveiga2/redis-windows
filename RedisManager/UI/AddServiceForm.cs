@@ -72,8 +72,7 @@ internal sealed class AddServiceForm : Form
         MaximizeBox = false;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
-        ClientSize = new Size(Theme.S(720), Theme.S(680));
-        MinimumSize = new Size(Theme.S(600), Theme.S(560));
+        Theme.SetSize(this, 720, 680, minWidth: 600, minHeight: 560);
 
         BuildLayout();
         FillDefaults();
@@ -85,10 +84,8 @@ internal sealed class AddServiceForm : Form
     {
         var grid = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
             ColumnCount = 3,
-            Padding = new Padding(Theme.S(18), Theme.S(14), Theme.S(18), Theme.S(12)),
-            AutoScroll = true
+            Padding = new Padding(Theme.S(18), Theme.S(14), Theme.S(18), 0)
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -188,12 +185,6 @@ internal sealed class AddServiceForm : Form
         grid.Controls.Add(copy, 2, row);
         row++;
 
-        Full(_messages);
-
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        grid.Controls.Add(new Panel { Margin = Padding.Empty, Height = 1 }, 0, row);
-        row++;
-
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, Theme.S(8), 0, 0) };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(Theme.S(88), 0) };
         _install.MinimumSize = new Size(Theme.S(88), 0);
@@ -202,16 +193,27 @@ internal sealed class AddServiceForm : Form
         _install.Click += (_, _) => OnInstall();
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(_install);
-        Full(buttons);
         grid.RowCount = row;
 
-        Controls.Add(grid);
+        // Below the fields, not among them: on a small screen the fields
+        // scroll, and what is wrong and the buttons stay in view.
+        var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 1, Padding = new Padding(Theme.S(18), 0, Theme.S(18), Theme.S(12)) };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        footer.Controls.Add(_messages, 0, 0);
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        footer.Controls.Add(buttons, 0, 1);
+        footer.RowCount = 2;
+        footer.Resize += (_, _) => _messages.Rewrap();
+
+        // Docking order: the last control added is placed first.
+        Controls.Add(Theme.Scrolling(grid));
+        Controls.Add(footer);
         AcceptButton = _install;
         CancelButton = cancel;
         grid.Resize += (_, _) =>
         {
             intro.MaximumSize = new Size(Math.Max(Theme.S(200), grid.ClientSize.Width - grid.Padding.Horizontal - Theme.S(10)), 0);
-            _messages.Rewrap();
         };
     }
 

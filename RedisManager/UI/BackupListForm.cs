@@ -27,8 +27,7 @@ internal sealed class BackupListForm : Form
         MaximizeBox = false;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
-        ClientSize = new Size(Theme.S(560), Theme.S(380));
-        MinimumSize = new Size(Theme.S(440), Theme.S(300));
+        Theme.SetSize(this, 560, 380, minWidth: 440, minHeight: 300);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(Theme.S(16)) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

@@ -44,7 +44,7 @@ internal static class ServiceOperations
             }
             catch (InvalidOperationException ex)
             {
-                throw new OperationFailedException($"Windows could not start {service.Name}: {Describe(ex)}{ServiceAccess.StartHint(service)}", StartHelp(service));
+                throw new OperationFailedException($"Windows could not start {service.Name}: {Describe(ex)}{StartHint(service)}", StartHelp(service));
             }
         }
 
@@ -74,6 +74,25 @@ internal static class ServiceOperations
         controller.Refresh();
         if (controller.Status == ServiceControllerStatus.Stopped)
             return new OperationResult($"{service.Name} is already stopped.");
+
+        // A stop sent while a RedisService service is still starting can get
+        // lost: Windows accepts it, .NET's service code ignores it, and Windows
+        // then refuses every further stop. So let the start finish first.
+        if (controller.Status == ServiceControllerStatus.StartPending)
+        {
+            progress.Report($"Waiting for {service.Name} to finish starting...");
+            try
+            {
+                WaitFor(service, ServiceControllerStatus.Running, StartTimeout, progress, "starting");
+            }
+            catch (OperationFailedException)
+            {
+                // It stopped by itself or hangs: the status now decides.
+            }
+            controller.Refresh();
+            if (controller.Status == ServiceControllerStatus.Stopped)
+                return new OperationResult($"{service.Name} is already stopped.");
+        }
 
         if (controller.Status != ServiceControllerStatus.StopPending)
         {
@@ -200,7 +219,7 @@ internal static class ServiceOperations
             if (target == ServiceControllerStatus.Running && current.Status == ServiceControllerStatus.Stopped)
             {
                 throw new OperationFailedException(
-                    $"{service.Name} stopped while starting ({current.ExitCodeText}).{ServiceAccess.StartHint(service)}", StartHelp(service));
+                    $"{service.Name} stopped while starting ({current.ExitCodeText}).{StartHint(service)}", StartHelp(service));
             }
             if (elapsed > timeout)
             {
@@ -219,6 +238,15 @@ internal static class ServiceOperations
             }
             Thread.Sleep(PollInterval);
         }
+    }
+
+    /// <summary>What most likely kept a service, which is stopped now, from starting; "" if nothing is known.</summary>
+    private static string StartHint(RedisServiceInfo service)
+    {
+        var port = service.Port is int number && ServiceSetup.ListeningPorts().Contains(number)
+            ? $"\r\n\r\nPort {number} is already used by another program, which is the likely reason. Every Redis service needs a port of its own."
+            : "";
+        return port + ServiceAccess.StartHint(service);
     }
 
     private static string StartHelp(RedisServiceInfo service)

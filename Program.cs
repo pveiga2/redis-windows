@@ -1,6 +1,7 @@
 // From redis-windows (https://github.com/redis-windows/redis-windows, Apache License 2.0); changed since, see NOTICE.
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.EventLog;
 using RedisService.CommandLine;
@@ -501,6 +502,9 @@ class Program
                 // full graceful timeout plus a margin.
                 services.Configure<HostOptions>(o =>
                     o.ShutdownTimeout = TimeSpan.FromMilliseconds(config.GracefulShutdownTimeoutMs) + TimeSpan.FromSeconds(15));
+                // Takes the place of the one from UseWindowsService.
+                if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
+                    services.AddSingleton<IHostLifetime, RedisServiceLifetime>();
                 services.AddSingleton(config);
                 services.AddSingleton<RedisProcessManager>();
                 services.AddHostedService<RedisBackgroundService>();

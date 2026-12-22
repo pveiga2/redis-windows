@@ -94,8 +94,7 @@ internal sealed class ConfigEditorForm : Form
         MaximizeBox = false;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
-        ClientSize = new Size(Theme.S(720), Theme.S(640));
-        MinimumSize = new Size(Theme.S(620), Theme.S(560));
+        Theme.SetSize(this, 720, 640, minWidth: 620, minHeight: 560);
 
         BuildLayout();
         Fill(_original);
@@ -127,15 +126,13 @@ internal sealed class ConfigEditorForm : Form
             Tab = new TabPage(title) { BackColor = Color.White, Padding = Padding.Empty };
             _grid = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
                 ColumnCount = 2,
-                AutoScroll = true,
                 Padding = new Padding(Theme.S(14), Theme.S(12), Theme.S(14), Theme.S(8)),
                 BackColor = Color.White
             };
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            Tab.Controls.Add(_grid);
+            Tab.Controls.Add(Theme.Scrolling(_grid));
             _grid.Resize += (_, _) => Rewrap();
         }
 
@@ -221,13 +218,7 @@ internal sealed class ConfigEditorForm : Form
 
         public void HelpText(string text, bool underInput = true, int indent = 0) => HelpText(Help(text), underInput, indent);
 
-        public void End()
-        {
-            _grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            _grid.Controls.Add(new Panel { Height = 1, Margin = Padding.Empty }, 0, _row);
-            _row++;
-            _grid.RowCount = _row;
-        }
+        public void End() => _grid.RowCount = _row;
     }
 
     private void BuildLayout()
@@ -335,7 +326,7 @@ internal sealed class ConfigEditorForm : Form
         var flow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         input.Margin = new Padding(0, 0, Theme.S(6), 0);
         flow.Controls.Add(input);
-        flow.Controls.Add(new Label { Text = unit, AutoSize = true, Margin = new Padding(0, Theme.S(4), 0, 0) });
+        flow.Controls.Add(new Label { Text = unit, AutoSize = true, Anchor = AnchorStyles.Left, Margin = Padding.Empty }); // in the middle beside the input
         return flow;
     }
 
@@ -376,6 +367,7 @@ internal sealed class ConfigEditorForm : Form
         var amount = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         _memory.Margin = new Padding(0, 0, Theme.S(6), 0);
         amount.Controls.Add(_memory);
+        _memoryUnit.Margin = Padding.Empty; // as high as the number beside it
         amount.Controls.Add(_memoryUnit);
         page.Field("At most", amount);
         page.HelpText(_memoryInfo);

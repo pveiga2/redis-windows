@@ -24,8 +24,7 @@ internal sealed class ResultDialog : Form
         ShowInTaskbar = false;
         BackColor = Color.White;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
-        ClientSize = new Size(Theme.S(620), Theme.S(details != null ? 420 : 170));
-        MinimumSize = new Size(Theme.S(420), Theme.S(170));
+        Theme.SetSize(this, 620, details != null ? 420 : 170, minWidth: 420, minHeight: 170);
 
         var layout = new TableLayoutPanel
         {
@@ -53,8 +52,7 @@ internal sealed class ResultDialog : Form
             {
                 Multiline = true,
                 ReadOnly = true,
-                ScrollBars = ScrollBars.Both,
-                WordWrap = false,
+                ScrollBars = ScrollBars.Vertical,
                 Font = Theme.MonoFont,
                 BackColor = Theme.WindowBack,
                 Dock = DockStyle.Fill,
@@ -82,6 +80,7 @@ internal sealed class ResultDialog : Form
         layout.Resize += (_, _) => { foreach (var banner in layout.Controls.OfType<Banner>()) banner.Rewrap(); };
         AcceptButton = close;
         CancelButton = close;
+        ActiveControl = close; // not the text, which would open with everything selected
     }
 
     internal static void CopyToClipboard(string text)

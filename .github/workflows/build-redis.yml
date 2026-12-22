@@ -93,6 +93,12 @@ jobs:
         with:
           global-json-file: global.json
 
+      # A failing test stops everything: all other jobs need this one.
+      - name: Test RedisManager
+        run: |
+          dotnet test RedisManager.Tests/RedisManager.Tests.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Publish RedisService.exe and RedisManager.exe
         run: |
           dotnet --version
