@@ -15,12 +15,12 @@
     SHA256SUMS.sig is uploaded, and only with -Upload.
 
 .EXAMPLE
-    .\scripts\sign-release.ps1 -Tag 8.12.2
-    .\scripts\sign-release.ps1 -Tag 8.12.2 -KeyFile E:\keys\id_ed25519 -Upload
+    .\scripts\sign-release.ps1 -Tag 8.12.2-r2
+    .\scripts\sign-release.ps1 -Tag 8.12.2-r2 -KeyFile E:\keys\id_ed25519 -Upload
     .\scripts\sign-release.ps1 -Repo pveiga2/phpredis-windows -Tag 6.3.0-php8.5-r1 -Upload
 #>
 param(
-    # Release tag, e.g. 8.12.2 (or 6.3.0-php8.5-r1 for phpredis-windows)
+    # Release tag, e.g. 8.12.2-r2 (or 6.3.0-php8.5-r1 for phpredis-windows)
     [Parameter(Mandatory = $true)][string]$Tag,
     # owner/repo of the release
     [string]$Repo = 'pveiga2/redis-windows',
@@ -42,10 +42,11 @@ if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent (Split-Path -Parent 
 $ProgressPreference = 'SilentlyContinue'  # Invoke-WebRequest is slow with it
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-# Redis releases are tagged like 8.12.2; other repositories (for example
+# Redis releases are tagged like 8.12.2-r2 (the first one was just 8.12.2);
+# other repositories (for example
 # phpredis-windows, 6.3.0-php8.5-r1) use their own scheme. The tag goes into
 # a URL and a folder name, so only plain characters are accepted.
-if ($Repo -eq 'pveiga2/redis-windows' -and $Tag -notmatch '^\d+\.\d+\.\d+$') { throw "Tag '$Tag' is not a Redis version like 8.12.2" }
+if ($Repo -eq 'pveiga2/redis-windows' -and $Tag -notmatch '^\d+\.\d+\.\d+(-r[1-9]\d*)?$') { throw "Tag '$Tag' is not a release tag like 8.12.2-r2" }
 if ($Tag -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]*$' -or $Tag -match '\.\.') { throw "Tag '$Tag' is not a usable release tag" }
 if ($Repo -notmatch '^[0-9A-Za-z_.-]+/[0-9A-Za-z_.-]+$') { throw "Repo '$Repo' is not in the form owner/name" }
 if (-not (Test-Path $KeyFile)) { throw "SSH key not found: $KeyFile (pass -KeyFile)" }

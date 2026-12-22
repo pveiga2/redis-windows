@@ -21,11 +21,14 @@ param(
     [Parameter(Mandatory = $true)][string]$Tarball,
     [Parameter(Mandatory = $true)][string]$SourceCommit,
     [Parameter(Mandatory = $true)][string]$WorkDir,
-    [string]$PublishDir = ''
+    [string]$PublishDir = '',
+    # Start of the package names. A release has its tag in it: Redis-8.12.2-r2-Windows-x64.
+    [string]$Dist = "Redis-$Version-Windows-x64"
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid Redis version '$Version'" }
+if ($Dist -notmatch '^Redis-[0-9A-Za-z.-]+-Windows-x64$') { throw "Invalid package name '$Dist'" }
 if ($SourceCommit -notmatch '^[0-9a-f]{40}$') { throw "Invalid source commit '$SourceCommit'" }
 
 $lockPath = Join-Path $PSScriptRoot '..\toolchain\toolchain.lock'
@@ -36,6 +39,7 @@ $env:MSYSTEM = $msystem
 $env:MSYS2_PATH_TYPE = 'minimal'   # MSYS2 tools plus Windows system folders only
 $env:CHERE_INVOKING = '1'
 $env:REDIS_SOURCE_COMMIT = $SourceCommit
+$env:REDIS_DIST = $Dist
 
 $Root = [IO.Path]::GetFullPath($Root)
 # Forward slashes: MSYS2 programs take D:/x/y paths as they are. No command

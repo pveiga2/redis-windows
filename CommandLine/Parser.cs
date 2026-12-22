@@ -297,7 +297,7 @@ Options:
                            LocalSystem for the old, fully privileged behaviour)
   --password <PASSWORD>    Password for --account, only for a regular user
   -h, --help               Show help
-  -v, --version            Show the Redis version, build commit and toolchain hash
+  -v, --version            Show the version, the Redis version and build details
 
 Examples:
   RedisService.exe install -c redis.conf --port 6380
@@ -309,15 +309,14 @@ Examples:
     }
 
     /// <summary>
-    /// Print the version information: this build's Redis version, the
-    /// version redis-server.exe next to this program reports, the commit it
+    /// Print the version information: this program's own version, the Redis
+    /// version it was shipped with, the version redis-server.exe next to this program reports, the commit it
     /// was built from and the hash of the pinned toolchain.
     /// </summary>
     public static void PrintVersion()
     {
-        Console.WriteLine($"RedisService {BuildInfo.FileVersion}");
-        Console.WriteLine($"Product:         {BuildInfo.Product}");
-        Console.WriteLine($"Redis version:   {BuildInfo.RedisVersion}");
+        Console.WriteLine($"RedisService {BuildInfo.Version}");
+        Console.WriteLine($"Shipped with:    Redis {BuildInfo.RedisVersion}");
         Console.WriteLine($"redis-server:    {RedisServerVersion()}");
         Console.WriteLine($"Build commit:    {BuildInfo.Commit}");
         Console.WriteLine($"Toolchain lock:  sha256 {BuildInfo.ToolchainLockSha256}");

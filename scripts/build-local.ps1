@@ -17,8 +17,8 @@
       (scripts/python-env.ps1) and the pinned openssl. The Linux reference
       results come from docs/config/data (CI makes them in the pinned
       container; see scripts/config-guide-linux.sh).
-    - with -CompareRelease: downloads the published release zip and compares
-      every exe and dll section by section (scripts/compare-builds.py).
+    - with -CompareRelease: downloads the newest published release zip of this
+      Redis version and compares every exe and dll section by section (scripts/compare-builds.py).
     - with -Test: RedisManager.exe's unit tests (RedisManager.Tests, a few
       seconds; not with -NoService), then the release workflow's tests that
       need nothing installed: SET/GET and 2,000 concurrent clients, with
@@ -291,21 +291,32 @@ if ($Guide) {
 
 # 7. Compare with the published release.
 if ($CompareRelease) {
-    $releaseDir = Join-Path $downloads "release-$Version"
+    # The newest release of this Redis version: tag <version>-r<N> with the
+    # highest N (8.12.2, the first release, has no number and counts as 1).
+    $tag = ''
+    $highest = 0
+    foreach ($ref in (Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/git/matching-refs/tags/$Version").ref) {
+        if ($ref -notmatch "^refs/tags/($([regex]::Escape($Version))(?:-r(\d+))?)$") { continue }
+        $number = if ($Matches[2]) { [int]$Matches[2] } else { 1 }
+        if ($number -gt $highest) { $highest = $number; $tag = $Matches[1] }
+    }
+    if (-not $tag) { throw "There is no release of Redis $Version to compare with" }
+    $releaseDir = Join-Path $downloads "release-$tag"
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-    $zip = Join-Path $releaseDir "$package.zip"
+    $releasePackage = $package.Replace("Redis-$Version-", "Redis-$tag-")
+    $zip = Join-Path $releaseDir "$releasePackage.zip"
     # The release's SHA256SUMS says which zip is published now: a copy kept
     # from an earlier download is replaced if the release was published again.
     $sumsFile = Join-Path $releaseDir 'SHA256SUMS'
-    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$Version/SHA256SUMS" -OutFile $sumsFile
-    $line = Get-Content -LiteralPath $sumsFile | Where-Object { $_ -match "^[0-9a-f]{64}  $([regex]::Escape("$package.zip"))$" } | Select-Object -First 1
-    if (-not $line) { throw "The $Version release's SHA256SUMS has no line for $package.zip" }
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$tag/SHA256SUMS" -OutFile $sumsFile
+    $line = Get-Content -LiteralPath $sumsFile | Where-Object { $_ -match "^[0-9a-f]{64}  $([regex]::Escape("$releasePackage.zip"))$" } | Select-Object -First 1
+    if (-not $line) { throw "The $tag release's SHA256SUMS has no line for $releasePackage.zip" }
     $published = ($line -split '\s+')[0]
     if (-not (Test-Path -LiteralPath $zip) -or (Get-Sha256 $zip) -ne $published) {
-        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$Version/$package.zip" -OutFile $zip
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repo/releases/download/$tag/$releasePackage.zip" -OutFile $zip
     }
-    if ((Get-Sha256 $zip) -ne $published) { throw "SHA-256 of the downloaded $package.zip doesn't match the release's SHA256SUMS" }
-    Write-Host "Comparing with the published $package.zip ($published)"
+    if ((Get-Sha256 $zip) -ne $published) { throw "SHA-256 of the downloaded $releasePackage.zip doesn't match the release's SHA256SUMS" }
+    Write-Host "Comparing with the published $releasePackage.zip ($published)"
     $ErrorActionPreference = 'Continue'
     & $python -I (Join-Path $PSScriptRoot 'compare-builds.py') $zip (Join-Path $work $package)
     $ErrorActionPreference = 'Stop'

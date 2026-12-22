@@ -5,14 +5,18 @@ name: Manual Build Redis
 # Redis version typed in (Actions > Manual Build Redis > Run workflow). The
 # build itself is in build-redis.yml, which this only starts.
 #
+# The release tag is <Redis version>-r<N>; the build finds the next N itself.
+# For an update of only RedisService.exe and RedisManager.exe, leave the Redis
+# version as it is: that gives the next N (scripts/release-tag.ps1).
+#
 # The version box's default is the version this fork currently ships. Change it
 # together with .github/redis_latest_version.txt when moving to a new Redis
 # version (GitHub can't read a default from a file).
 on:
   workflow_dispatch:
     inputs:
-      tag_name:
-        description: 'Redis version (e.g. 8.12.2)'
+      redis_version:
+        description: 'Redis version (e.g. 8.12.2, without -rN)'
         required: true
         default: "8.12.2"
         type: string
@@ -44,7 +48,7 @@ jobs:
   build-redis:
     uses: ./.github/workflows/build-redis.yml
     with:
-      release_version: ${{ inputs.tag_name }}
+      release_version: ${{ inputs.redis_version }}
       make_latest: ${{ inputs.make_latest }}
       prerelease: ${{ inputs.prerelease }}
       publish_release: ${{ inputs.publish_release }}
