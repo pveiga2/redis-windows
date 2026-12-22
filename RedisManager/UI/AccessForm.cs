@@ -23,8 +23,7 @@ internal sealed class AccessForm : Form
         MaximizeBox = false;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
-        ClientSize = new Size(Theme.S(740), Theme.S(500));
-        MinimumSize = new Size(Theme.S(560), Theme.S(400));
+        Theme.SetSize(this, 740, 500, minWidth: 560, minHeight: 400);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(Theme.S(16)) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

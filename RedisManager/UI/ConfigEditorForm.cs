@@ -94,8 +94,7 @@ internal sealed class ConfigEditorForm : Form
         MaximizeBox = false;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
-        ClientSize = new Size(Theme.S(720), Theme.S(640));
-        MinimumSize = new Size(Theme.S(620), Theme.S(560));
+        Theme.SetSize(this, 720, 640, minWidth: 620, minHeight: 560);
 
         BuildLayout();
         Fill(_original);

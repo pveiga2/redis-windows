@@ -75,6 +75,25 @@ internal static class ServiceOperations
         if (controller.Status == ServiceControllerStatus.Stopped)
             return new OperationResult($"{service.Name} is already stopped.");
 
+        // A stop sent while a RedisService service is still starting can get
+        // lost: Windows accepts it, .NET's service code ignores it, and Windows
+        // then refuses every further stop. So let the start finish first.
+        if (controller.Status == ServiceControllerStatus.StartPending)
+        {
+            progress.Report($"Waiting for {service.Name} to finish starting...");
+            try
+            {
+                WaitFor(service, ServiceControllerStatus.Running, StartTimeout, progress, "starting");
+            }
+            catch (OperationFailedException)
+            {
+                // It stopped by itself or hangs: the status now decides.
+            }
+            controller.Refresh();
+            if (controller.Status == ServiceControllerStatus.Stopped)
+                return new OperationResult($"{service.Name} is already stopped.");
+        }
+
         if (controller.Status != ServiceControllerStatus.StopPending)
         {
             var dependents = SafeDependents(controller);

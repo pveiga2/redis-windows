@@ -364,6 +364,17 @@ public static class ServiceManager
     {
         var status = new SERVICE_STATUS();
 
+        // A stop sent while the service is still starting can get lost: Windows
+        // accepts it, .NET's service code ignores it, and Windows then refuses
+        // every further stop. So let the start finish first (up to 60 s).
+        for (int i = 0; i < 300; i++)
+        {
+            if (!QueryServiceStatus(service, ref status) || status.dwCurrentState != SERVICE_START_PENDING)
+                break;
+
+            Thread.Sleep(200);
+        }
+
         if (!ControlService(service, SERVICE_CONTROL_STOP, ref status))
         {
             var error = Marshal.GetLastWin32Error();
@@ -374,8 +385,10 @@ public static class ServiceManager
             }
         }
 
-        // Wait for the service to stop
-        for (int i = 0; i < 30; i++)
+        // Wait for the service to stop. 15 s are enough to see that nothing is
+        // happening; a service that is stopping gets as long as Redis may take
+        // to save its data.
+        for (int i = 0; i < 30 || (status.dwCurrentState == SERVICE_STOP_PENDING && i < 600); i++)
         {
             if (!QueryServiceStatus(service, ref status))
                 break;

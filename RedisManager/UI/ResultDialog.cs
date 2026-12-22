@@ -24,8 +24,7 @@ internal sealed class ResultDialog : Form
         ShowInTaskbar = false;
         BackColor = Color.White;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
-        ClientSize = new Size(Theme.S(620), Theme.S(details != null ? 420 : 170));
-        MinimumSize = new Size(Theme.S(420), Theme.S(170));
+        Theme.SetSize(this, 620, details != null ? 420 : 170, minWidth: 420, minHeight: 170);
 
         var layout = new TableLayoutPanel
         {

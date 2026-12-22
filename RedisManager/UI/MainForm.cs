@@ -72,8 +72,7 @@ internal sealed class MainForm : Form
         BackColor = Theme.WindowBack;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(Theme.S(1100), Theme.S(700));
-        MinimumSize = new Size(Theme.S(760), Theme.S(480));
+        Theme.SetSize(this, 1100, 700, minWidth: 760, minHeight: 480);
         KeyPreview = true;
 
         var split = BuildBody();
@@ -538,9 +537,10 @@ internal sealed class MainForm : Form
     {
         var service = Selected;
         var busy = service != null && _busy.ContainsKey(service.Name);
-        var canChange = _isAdmin && service != null && !busy;
+        var canChange = _isAdmin && service != null && !busy && !_closeWhenDone;
         _startButton.Enabled = canChange && service!.IsStopped && service.StartMode != StartMode.Disabled;
-        _stopButton.Enabled = canChange && (service!.IsRunning || service.Status is ServiceControllerStatus.StartPending or ServiceControllerStatus.Paused);
+        // Not while it is starting: a stop sent then can get lost (see ServiceOperations.Stop).
+        _stopButton.Enabled = canChange && (service!.IsRunning || service.Status == ServiceControllerStatus.Paused);
         _restartButton.Enabled = canChange && service!.IsRunning;
         _removeButton.Enabled = canChange;
         _startTypeButton.Enabled = canChange;
@@ -548,8 +548,8 @@ internal sealed class MainForm : Form
         _settingsButton.ToolTipText = service != null && !service.ConfigFileExists
             ? "The config file of this service was not found, so its settings can't be shown"
             : "Change the selected service's Redis settings: memory, password, saving data... (Ctrl+E)";
-        _accessButton.Enabled = service?.Access != null && !busy;
-        _addButton.Enabled = _isAdmin;
+        _accessButton.Enabled = service?.Access != null && !busy && !_closeWhenDone;
+        _addButton.Enabled = _isAdmin && !_closeWhenDone;
         _openButton.Enabled = service != null;
 
         _startButton.ToolTipText = service?.StartMode == StartMode.Disabled
@@ -570,7 +570,7 @@ internal sealed class MainForm : Form
         public string Key => $"{Label}\u0001{Value}\u0001{Color}\u0001{Mono}";
     }
 
-    private string? _detailsKey;
+    private string? _detailsKey, _detailsFor;
 
     private void ShowAccessBar(RedisServiceInfo? service)
     {
@@ -581,7 +581,18 @@ internal sealed class MainForm : Form
             _accessMessage.SetMessage(problems[0].Describe(report.Account)
                 + (problems.Count > 1 ? $" (and {problems.Count - 1} more)" : ""), Banner.Style.Warning);
         }
-        _accessBar.Visible = report is { HasProblems: true };
+        var show = report is { HasProblems: true };
+        if (_accessBar.Visible == show)
+            return;
+        _accessBar.Visible = show;
+        if (show)
+        {
+            // Hidden, the bar had no real width, so its text was wrapped for a
+            // narrow one: wrap it again and take the height that needs.
+            _accessMessage.Rewrap();
+            _accessBar.PerformLayout();
+            _accessBar.Parent?.PerformLayout();
+        }
     }
 
     private void ShowDetails()
@@ -594,6 +605,9 @@ internal sealed class MainForm : Form
         if (key != _detailsKey)
         {
             _detailsKey = key;
+            // The same service with a new status: stay where the user scrolled to.
+            var scrolled = _detailsFor == Selected?.Name ? -_details.AutoScrollPosition.Y : 0;
+            _detailsFor = Selected?.Name;
             _details.SuspendLayout();
             try
             {
@@ -603,7 +617,9 @@ internal sealed class MainForm : Form
                 _details.RowStyles.Clear();
                 foreach (var detail in details)
                     AddDetail(detail);
-                _details.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                // Takes the space left below the last line. Not a percentage row:
+                // with one, the panel never shows its scroll bar.
+                _details.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _details.Controls.Add(new Label { AutoSize = false, Height = 1 }, 0, _details.RowStyles.Count - 1);
                 _details.RowCount = _details.RowStyles.Count;
             }
@@ -611,6 +627,7 @@ internal sealed class MainForm : Form
             {
                 _details.ResumeLayout();
             }
+            _details.AutoScrollPosition = new Point(0, scrolled);
         }
         LoadEventsIfShown(force: false);
     }
@@ -821,6 +838,7 @@ internal sealed class MainForm : Form
             RefreshServices();
             if (_tabs.SelectedIndex == 1)
                 LoadEventsIfShown(force: true);
+            CloseIfDone();
         }
     }
 
@@ -929,6 +947,7 @@ internal sealed class MainForm : Form
             _access.TryRemove(placeholder.Name, out _);
             _progress.Visible = _busy.Count > 0;
             RefreshServices();
+            CloseIfDone();
         }
     }
 
@@ -1024,6 +1043,7 @@ internal sealed class MainForm : Form
         finally
         {
             _busy.Remove(service.Name);
+            CloseIfDone();
         }
         RefreshServices();
     }
@@ -1148,21 +1168,42 @@ internal sealed class MainForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    /// <summary>Close as soon as the running operations have finished.</summary>
+    private bool _closeWhenDone;
+
+    /// <summary>
+    /// Never closes in the middle of an operation: a restart or saved settings
+    /// are several steps, and it is this program that starts Redis again (or
+    /// puts the old settings back) at the end.
+    /// </summary>
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (_busy.Count > 0 && e.CloseReason == CloseReason.UserClosing)
+        if (_busy.Count > 0 && e.CloseReason != CloseReason.WindowsShutDown)
         {
-            var text = $"Still working on: {string.Join(", ", _busy.Select(b => $"{b.Key} ({b.Value.TrimEnd('.').ToLowerInvariant()})"))}.\r\n\r\n" +
-                       "Close anyway? Windows finishes what it is doing; you only stop seeing the progress here.";
-            if (MessageBox.Show(this, text, "Redis Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            e.Cancel = true;
+            // Not asked again, and not asked when another program closes the window.
+            if (_closeWhenDone || e.CloseReason != CloseReason.UserClosing)
             {
-                e.Cancel = true;
+                _closeWhenDone = true;
                 return;
             }
+            var text = $"Still working on: {string.Join(", ", _busy.Select(b => $"{b.Key} ({b.Value.TrimEnd('.').ToLowerInvariant()})"))}.\r\n\r\n" +
+                       "Redis Manager has to finish this first; closing now could leave Redis stopped. Close it by itself as soon as it's done?";
+            _closeWhenDone = MessageBox.Show(this, text, "Redis Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            UpdateActions(); // nothing new once it is about to close
+            CloseIfDone(); // it may have finished while the question was open
+            return;
         }
         _closing = true;
         _timer.Stop();
         base.OnFormClosing(e);
+    }
+
+    /// <summary>After every operation: closes the window if the user asked for that meanwhile.</summary>
+    private void CloseIfDone()
+    {
+        if (_closeWhenDone && _busy.Count == 0 && !_closing && IsHandleCreated)
+            BeginInvoke(new Action(Close)); // not from inside another event
     }
 
     private static bool IsAdministrator()

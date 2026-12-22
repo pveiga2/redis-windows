@@ -31,8 +31,7 @@ internal sealed class ReviewChangesForm : Form
         MaximizeBox = false;
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None; // sizes are scaled with Theme.S
-        ClientSize = new Size(Theme.S(640), Theme.S(500));
-        MinimumSize = new Size(Theme.S(520), Theme.S(420));
+        Theme.SetSize(this, 640, 500, minWidth: 520, minHeight: 420);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(Theme.S(16)) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
