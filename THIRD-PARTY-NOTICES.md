@@ -22,6 +22,7 @@ Redis 8 is offered by Redis Ltd under a choice of three licenses. This project r
 **The Redis programs here are modified versions, not the ones Redis Ltd publishes** (changed since December 2026). `scripts/build-msys2.sh` makes every change and is the complete list:
 
 - the startup banner names this project;
+- `src/aof.c`: `preload-file` compares files instead of the text of their paths, so it can't delete the server's own append-only files;
 - the Windows version details, the application manifest and the icon are added to the programs;
 - the Makefile leaves out the module tests, and the Redis 8 modules (JSON, search, time series, probabilistic types) are not built;
 - `redis.conf` and `sentinel.conf` set `maxclients 2000`, and `redis.conf` uses a relative `pidfile` and loads no modules.

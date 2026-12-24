@@ -21,7 +21,7 @@
       Redis version and compares every exe and dll section by section (scripts/compare-builds.py).
     - with -Test: RedisManager.exe's unit tests (RedisManager.Tests, a few
       seconds; not with -NoService), then the release workflow's tests that
-      need nothing installed: SET/GET and 2,000 concurrent clients, with
+      need nothing installed: SET/GET, 2,000 concurrent clients and preload-file, with
       redis-server on 127.0.0.1 only.
     - with -ServiceTests (implies -Test; run from an elevated PowerShell): the
       release workflow's Windows service tests (service account, shutdown save,
@@ -235,18 +235,22 @@ if ($Test) {
         } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
     }
 
-    Invoke-Test '2,000 concurrent clients' {
-        # Its temporary folder goes under the workspace, not %TEMP%.
-        $savedTemp, $savedTmp = $env:TEMP, $env:TMP
-        $env:TEMP = $env:TMP = Join-Path $work 'test-tmp'
-        New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
-        try {
-            $ErrorActionPreference = 'Continue'
-            & $python -I (Join-Path $repoRoot '.github\scripts\test-many-clients.py') $exeDir 2000 2>&1 | ForEach-Object { "$_" }
-            $ErrorActionPreference = 'Stop'
-            if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
-        } finally { $env:TEMP, $env:TMP = $savedTemp, $savedTmp }
+    # Python tests. Their temporary folders go under the workspace, not %TEMP%.
+    function Invoke-PythonTest([string]$name, [string]$file, [string[]]$arguments) {
+        Invoke-Test $name {
+            $savedTemp, $savedTmp = $env:TEMP, $env:TMP
+            $env:TEMP = $env:TMP = Join-Path $work 'test-tmp'
+            New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+            try {
+                $ErrorActionPreference = 'Continue'
+                & $python -I (Join-Path $repoRoot ".github\scripts\$file") $exeDir @arguments 2>&1 | ForEach-Object { "$_" }
+                $ErrorActionPreference = 'Stop'
+                if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
+            } finally { $env:TEMP, $env:TMP = $savedTemp, $savedTmp }
+        }
     }
+    Invoke-PythonTest '2,000 concurrent clients' 'test-many-clients.py' @('2000')
+    Invoke-PythonTest 'preload-file with the server''s own files' 'test-preload-file.py' @()
 
     if ($ServiceTests) {
         # The service tests keep their files under RUNNER_TEMP on GitHub; here,
