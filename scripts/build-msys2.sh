@@ -68,6 +68,48 @@ echo '" Redis for Windows Project Home \n"' >> asciilogo.h
 echo '" https://github.com/pveiga2/redis-windows  \n\n";' >> asciilogo.h
 sed -i 's/all: \(.*\) module_tests$/all: \1/' Makefile
 
+# preload-file (load a backup at startup) with "appendonly yes": Redis puts the
+# backup into its append-only folder, and first deletes the file that has that
+# name there unless both paths are the same text. On Windows one file has many
+# paths: /cygdrive/c/Redis/x is also /Redis/x, which may be what Redis calls it
+# itself, and /cygdrive/c/REDIS/X. So a preload-file naming the server's own
+# files deleted the only copy. Compare the files, not the text; also in the
+# clean-up afterwards, which deletes every file the manifest doesn't name.
+if grep -q '^static int aofInstallPreloadFile(' aof.c; then
+  cat > same-file.txt <<'C'
+
+/* Windows build: true if both paths lead to the same file, however they are
+ * written. MSYS2 takes these numbers from Windows' volume and file IDs. */
+static int aofSameFile(char *a, char *b) {
+    struct stat sa, sb;
+    if (!strcmp(a, b)) return 1;
+    return stat(a, &sa) == 0 && stat(b, &sb) == 0 &&
+           sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+}
+
+/* The same for two names in the append-only folder. */
+static int aofSameName(char *a, char *b) {
+    sds path_a = makePath(server.aof_dirname, a);
+    sds path_b = makePath(server.aof_dirname, b);
+    int same = aofSameFile(path_a, path_b);
+    sdsfree(path_a);
+    sdsfree(path_b);
+    return same;
+}
+C
+  sed -i -e '/^#include <sys\/param.h>$/r same-file.txt' \
+    -e 's/^    if (!strcmp(source_path, target_path)) {$/    if (aofSameFile(source_path, target_path)) {/' \
+    -e 's/ strcmp(preload_path, current_absolute_path) == 0;$/ aofSameFile(preload_path, current_absolute_path);/' \
+    -e 's/ !strcmp(am->base_aof_info->file_name, name))$/ aofSameName(am->base_aof_info->file_name, name))/' \
+    -e 's/^        if (!strcmp(ai->file_name, name))$/        if (aofSameName(ai->file_name, name))/' aof.c
+  rm same-file.txt
+  # Two functions and one call between them, four changed comparisons.
+  if (( $(grep -c -E 'aofSame(File|Name)\(' aof.c) != 7 )); then
+    echo "src/aof.c looks different in this Redis version: check that preload-file can't delete the server's own files" >&2
+    exit 1
+  fi
+fi
+
 # Windows version details (Properties > Details: description, file and
 # product version, product name, copyright, language English (US)). windres
 # from the pinned toolchain makes a version resource for each exe Redis links.

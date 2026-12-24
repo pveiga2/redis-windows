@@ -216,6 +216,12 @@ jobs:
           & $env:PINNED_PYTHON -I .github/scripts/test-many-clients.py ".\${{ env.REDIS_DIST }}-msys2-with-Service" 2000
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Test preload-file with the server's own files
+        timeout-minutes: 5
+        run: |
+          & $env:PINNED_PYTHON -I .github/scripts/test-preload-file.py ".\${{ env.REDIS_DIST }}-msys2-with-Service"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Test Windows service (account, shutdown save, crash restart)
         timeout-minutes: 10
         run: ./.github/scripts/test-service-shutdown.ps1 -Dist ".\${{ env.REDIS_DIST }}-msys2-with-Service"
